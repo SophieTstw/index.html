@@ -1,0 +1,2066 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>互動式世界地圖（全球分區＋氣候成因＋洋流＋作物＋礦物完整版）</title>
+  <!-- 引入 Leaflet.js 的 CSS -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft JhengHei", sans-serif;
+      display: flex;
+      height: 100vh;
+      overflow: hidden;
+      background-color: #f4f6f8;
+      color: #2c3e50;
+    }
+
+    /* 左側資訊側邊欄 */
+    #sidebar {
+      width: 340px;
+      background: #ffffff;
+      border-right: 1px solid #e1e8ed;
+      display: flex;
+      flex-direction: column;
+      padding: 20px;
+      box-shadow: 2px 0 12px rgba(0, 0, 0, 0.05);
+      z-index: 1000;
+      overflow-y: auto;
+      transition: width 0.28s ease, padding 0.28s ease, opacity 0.22s ease;
+      flex-shrink: 0;
+    }
+
+    #sidebar.collapsed {
+      width: 0 !important;
+      padding-left: 0 !important;
+      padding-right: 0 !important;
+      border-right: none !important;
+      opacity: 0;
+      overflow: hidden;
+    }
+
+    .brand-title {
+      font-size: 1.25rem;
+      font-weight: 700;
+      color: #1a252f;
+      margin-bottom: 6px;
+    }
+
+    .brand-subtitle {
+      font-size: 0.85rem;
+      color: #7f8c8d;
+      margin-bottom: 16px;
+      padding-bottom: 14px;
+      border-bottom: 1px solid #edf2f7;
+    }
+
+    /* 預設提示狀態 */
+    #placeholder {
+      background: #f8fafc;
+      border: 1px dashed #cbd5e1;
+      border-radius: 10px;
+      padding: 18px;
+      text-align: center;
+      color: #64748b;
+      font-size: 0.92rem;
+      line-height: 1.6;
+      margin-top: 8px;
+    }
+
+    /* 國家詳細資訊卡片 */
+    #info-card {
+      display: none;
+      animation: fadeIn 0.25s ease;
+    }
+
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    .region-badge {
+      display: inline-block;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      color: #ffffff;
+      margin-bottom: 12px;
+    }
+
+    .country-header {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+
+    .country-flag {
+      font-size: 2.2rem;
+    }
+
+    .country-name-zh {
+      font-size: 1.45rem;
+      font-weight: 700;
+      color: #1a252f;
+    }
+
+    .country-name-en {
+      font-size: 0.82rem;
+      color: #7f8c8d;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+
+    .info-box {
+      background: #f8fafc;
+      padding: 12px 14px;
+      border-radius: 8px;
+      border: 1px solid #edf2f7;
+      margin-bottom: 12px;
+    }
+
+    .info-label {
+      font-size: 0.75rem;
+      color: #64748b;
+      margin-bottom: 4px;
+    }
+
+    .info-value {
+      font-size: 1rem;
+      font-weight: 600;
+      color: #1e293b;
+    }
+
+    .quick-nav {
+      margin-top: auto;
+      padding-top: 16px;
+      border-top: 1px solid #edf2f7;
+    }
+
+    .quick-nav-title {
+      font-size: 0.8rem;
+      color: #64748b;
+      margin-bottom: 8px;
+      font-weight: 600;
+    }
+
+    .nav-buttons {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .nav-btn {
+      padding: 5px 10px;
+      border: 1px solid #cbd5e1;
+      background: #ffffff;
+      border-radius: 6px;
+      font-size: 0.8rem;
+      cursor: pointer;
+      transition: all 0.2s;
+      color: #334155;
+    }
+
+    .nav-btn:hover {
+      background: #f1f5f9;
+      border-color: #94a3b8;
+    }
+
+    /* 側邊欄收合浮動按鈕 */
+    #btn-toggle-sidebar {
+      position: fixed;
+      top: 14px;
+      left: 352px;
+      z-index: 1200;
+      padding: 6px 12px;
+      background: #ffffff;
+      color: #1e293b;
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      font-size: 0.82rem;
+      font-weight: 700;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.12);
+      cursor: pointer;
+      transition: left 0.28s ease, background 0.2s;
+    }
+
+    #btn-toggle-sidebar:hover {
+      background: #f1f5f9;
+    }
+
+    #btn-toggle-sidebar.collapsed {
+      left: 14px;
+    }
+
+    /* 右側地圖容器（純色海洋背景，免外部圖磚、零浮水印） */
+    #map {
+      flex: 1;
+      height: 100%;
+      background-color: #dbeafe;
+    }
+
+    /* 洋流箭頭與標籤樣式 */
+    .current-arrow-icon,
+    .current-label-icon,
+    .crop-emoji-icon,
+    .mineral-emoji-icon {
+      background: transparent;
+      border: none;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- 左側資訊欄 -->
+  <aside id="sidebar">
+    <div class="brand-title">全球分區互動地圖</div>
+    <div class="brand-subtitle">點擊地圖上任意國家，查看所屬分區、國旗、首都與專屬氣候成因。</div>
+
+    <!-- 尚未選擇國家時顯示 -->
+    <div id="placeholder">
+      正在從網路載入真實國界資料...
+    </div>
+
+    <!-- 點擊後顯示國家資訊 -->
+    <div id="info-card">
+      <div class="region-badge" id="region-badge"></div>
+      <div class="country-header">
+        <div class="country-flag" id="flag"></div>
+        <div>
+          <div class="country-name-zh" id="name-zh"></div>
+          <div class="country-name-en" id="name-en"></div>
+        </div>
+      </div>
+
+      <div class="info-box">
+        <div class="info-label">首都</div>
+        <div class="info-value" id="capital"></div>
+      </div>
+      <div class="info-box">
+        <div class="info-label">國家代碼 (ISO-A3)</div>
+        <div class="info-value" id="iso-code"></div>
+      </div>
+    </div>
+
+    <!-- 區域快速定位按鈕 -->
+    <div class="quick-nav">
+      <div class="quick-nav-title">快速飛往區域：</div>
+      <div class="nav-buttons">
+        <button class="nav-btn" onclick="flyToRegion([25, 20], 2)">🌐 全球</button>
+        <button class="nav-btn" onclick="flyToRegion([35, 120], 4)">東亞</button>
+        <button class="nav-btn" onclick="flyToRegion([55, 15], 4)">歐洲</button>
+        <button class="nav-btn" onclick="flyToRegion([45, -100], 3)">北美</button>
+        <button class="nav-btn" onclick="flyToRegion([-15, -60], 3)">南美</button>
+        <button class="nav-btn" onclick="flyToRegion([5, 20], 3)">非洲</button>
+        <button class="nav-btn" onclick="flyToRegion([25, 50], 4)">西亞</button>
+        <button class="nav-btn" onclick="flyToRegion([20, 78], 4)">南亞</button>
+        <button class="nav-btn" onclick="flyToRegion([-25, 135], 4)">大洋洲</button>
+      </div>
+    </div>
+  </aside>
+
+  <!-- 側邊欄收合按鈕 -->
+  <button id="btn-toggle-sidebar">◀ 收合欄位</button>
+
+  <!-- 右側地圖 -->
+  <main id="map"></main>
+
+  <!-- 引入 Leaflet.js -->
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script>
+    // 1. 初始化地圖（純色海洋背景，無浮水印）
+    const map = L.map('map', {
+      minZoom: 2,
+      maxZoom: 18,
+      worldCopyJump: true
+    }).setView([25, 20], 2);
+
+    // 2. 分區顏色表
+    const regionColors = {
+      "北歐": "#3b82f6", "西歐": "#2563eb", "中歐": "#1d4ed8", "南歐": "#60a5fa", "東歐": "#1e40af",
+      "北美": "#10b981", "中美洲": "#059669", "加勒比海": "#34d399", "南美": "#047857",
+      "東亞": "#ef4444", "東南亞": "#f97316", "南亞": "#eab308", "中亞": "#d97706", "西亞": "#b45309", "北亞": "#991b1b",
+      "北非": "#8b5cf6", "西非": "#a855f7", "中非": "#7e22ce", "東非": "#6b21a8", "南非": "#c084fc",
+      "大洋洲": "#06b6d4"
+    };
+
+    // 3. 完整全球分區國家資料庫
+    const countryData = {
+      // ===== 歐洲：北歐 =====
+      ISL: { region: "北歐", nameZh: "冰島", nameEn: "Iceland", flag: "🇮🇸", capital: "雷克雅維克", color: regionColors["北歐"] },
+      NOR: { region: "北歐", nameZh: "挪威", nameEn: "Norway", flag: "🇳🇴", capital: "奧斯陸", color: regionColors["北歐"] },
+      SWE: { region: "北歐", nameZh: "瑞典", nameEn: "Sweden", flag: "🇸🇪", capital: "斯德哥爾摩", color: regionColors["北歐"] },
+      FIN: { region: "北歐", nameZh: "芬蘭", nameEn: "Finland", flag: "🇫🇮", capital: "赫爾辛基", color: regionColors["北歐"] },
+      DNK: { region: "北歐", nameZh: "丹麥", nameEn: "Denmark", flag: "🇩🇰", capital: "哥本哈根", color: regionColors["北歐"] },
+      EST: { region: "北歐", nameZh: "愛沙尼亞", nameEn: "Estonia", flag: "🇪🇪", capital: "塔林", color: regionColors["北歐"] },
+      LVA: { region: "北歐", nameZh: "拉脫維亞", nameEn: "Latvia", flag: "🇱🇻", capital: "里加", color: regionColors["北歐"] },
+      LTU: { region: "北歐", nameZh: "立陶宛", nameEn: "Lithuania", flag: "🇱🇹", capital: "維爾紐斯", color: regionColors["北歐"] },
+
+      // ===== 歐洲：西歐 =====
+      GBR: { region: "西歐", nameZh: "英國", nameEn: "United Kingdom", flag: "🇬🇧", capital: "倫敦", color: regionColors["西歐"] },
+      IRL: { region: "西歐", nameZh: "愛爾蘭", nameEn: "Ireland", flag: "🇮🇪", capital: "都柏林", color: regionColors["西歐"] },
+      FRA: { region: "西歐", nameZh: "法國", nameEn: "France", flag: "🇫🇷", capital: "巴黎", color: regionColors["西歐"] },
+      BEL: { region: "西歐", nameZh: "比利時", nameEn: "Belgium", flag: "🇧🇪", capital: "布魯塞爾", color: regionColors["西歐"] },
+      NLD: { region: "西歐", nameZh: "荷蘭", nameEn: "Netherlands", flag: "🇳🇱", capital: "阿姆斯特丹", color: regionColors["西歐"] },
+      LUX: { region: "西歐", nameZh: "盧森堡", nameEn: "Luxembourg", flag: "🇱🇺", capital: "盧森堡市", color: regionColors["西歐"] },
+      MCO: { region: "西歐", nameZh: "摩納哥", nameEn: "Monaco", flag: "🇲🇨", capital: "摩納哥", color: regionColors["西歐"] },
+
+      // ===== 歐洲：中歐 =====
+      DEU: { region: "中歐", nameZh: "德國", nameEn: "Germany", flag: "🇩🇪", capital: "柏林", color: regionColors["中歐"] },
+      POL: { region: "中歐", nameZh: "波蘭", nameEn: "Poland", flag: "🇵🇱", capital: "華沙", color: regionColors["中歐"] },
+      CZE: { region: "中歐", nameZh: "捷克", nameEn: "Czechia", flag: "🇨🇿", capital: "布拉格", color: regionColors["中歐"] },
+      SVK: { region: "中歐", nameZh: "斯洛伐克", nameEn: "Slovakia", flag: "🇸🇰", capital: "布拉提斯拉瓦", color: regionColors["中歐"] },
+      HUN: { region: "中歐", nameZh: "匈牙利", nameEn: "Hungary", flag: "🇭🇺", capital: "布達佩斯", color: regionColors["中歐"] },
+      AUT: { region: "中歐", nameZh: "奧地利", nameEn: "Austria", flag: "🇦🇹", capital: "維也納", color: regionColors["中歐"] },
+      CHE: { region: "中歐", nameZh: "瑞士", nameEn: "Switzerland", flag: "🇨🇭", capital: "伯恩", color: regionColors["中歐"] },
+      LIE: { region: "中歐", nameZh: "列支敦斯登", nameEn: "Liechtenstein", flag: "🇱🇮", capital: "瓦杜茲", color: regionColors["中歐"] },
+
+      // ===== 歐洲：南歐 =====
+      PRT: { region: "南歐", nameZh: "葡萄牙", nameEn: "Portugal", flag: "🇵🇹", capital: "里斯本", color: regionColors["南歐"] },
+      ESP: { region: "南歐", nameZh: "西班牙", nameEn: "Spain", flag: "🇪🇸", capital: "馬德里", color: regionColors["南歐"] },
+      AND: { region: "南歐", nameZh: "安道爾", nameEn: "Andorra", flag: "🇦🇩", capital: "安道爾城", color: regionColors["南歐"] },
+      ITA: { region: "南歐", nameZh: "義大利", nameEn: "Italy", flag: "🇮🇹", capital: "羅馬", color: regionColors["南歐"] },
+      SMR: { region: "南歐", nameZh: "聖馬利諾", nameEn: "San Marino", flag: "🇸🇲", capital: "聖馬利諾市", color: regionColors["南歐"] },
+      VAT: { region: "南歐", nameZh: "梵蒂岡", nameEn: "Vatican City", flag: "🇻🇦", capital: "梵蒂岡城", color: regionColors["南歐"] },
+      MLT: { region: "南歐", nameZh: "馬爾他", nameEn: "Malta", flag: "🇲🇹", capital: "瓦萊塔", color: regionColors["南歐"] },
+      GRC: { region: "南歐", nameZh: "希臘", nameEn: "Greece", flag: "🇬🇷", capital: "雅典", color: regionColors["南歐"] },
+      SVN: { region: "南歐", nameZh: "斯洛維尼亞", nameEn: "Slovenia", flag: "🇸🇮", capital: "盧比安納", color: regionColors["南歐"] },
+      HRV: { region: "南歐", nameZh: "克羅埃西亞", nameEn: "Croatia", flag: "🇭🇷", capital: "札格瑞布", color: regionColors["南歐"] },
+      BIH: { region: "南歐", nameZh: "波士尼亞與赫塞哥維納", nameEn: "Bosnia and Herzegovina", flag: "🇧🇦", capital: "塞拉耶佛", color: regionColors["南歐"] },
+      SRB: { region: "南歐", nameZh: "塞爾維亞", nameEn: "Serbia", flag: "🇷🇸", capital: "貝爾格勒", color: regionColors["南歐"] },
+      MNE: { region: "南歐", nameZh: "蒙特內哥羅", nameEn: "Montenegro", flag: "🇲🇪", capital: "波德戈里察", color: regionColors["南歐"] },
+      ALB: { region: "南歐", nameZh: "阿爾巴尼亞", nameEn: "Albania", flag: "🇦🇱", capital: "地拉那", color: regionColors["南歐"] },
+      MKD: { region: "南歐", nameZh: "北馬其頓", nameEn: "North Macedonia", flag: "🇲🇰", capital: "史高比耶", color: regionColors["南歐"] },
+      XKX: { region: "南歐", nameZh: "科索沃", nameEn: "Kosovo", flag: "🇽🇰", capital: "普里斯提納", color: regionColors["南歐"] },
+
+      // ===== 歐洲：東歐 =====
+      UKR: { region: "東歐", nameZh: "烏克蘭", nameEn: "Ukraine", flag: "🇺🇦", capital: "基輔", color: regionColors["東歐"] },
+      BLR: { region: "東歐", nameZh: "白俄羅斯", nameEn: "Belarus", flag: "🇧🇾", capital: "明斯克", color: regionColors["東歐"] },
+      MDA: { region: "東歐", nameZh: "摩爾多瓦", nameEn: "Moldova", flag: "🇲🇩", capital: "基希涅夫", color: regionColors["東歐"] },
+      ROU: { region: "東歐", nameZh: "羅馬尼亞", nameEn: "Romania", flag: "🇷🇴", capital: "布加勒斯特", color: regionColors["東歐"] },
+      BGR: { region: "東歐", nameZh: "保加利亞", nameEn: "Bulgaria", flag: "🇧🇬", capital: "索菲亞", color: regionColors["東歐"] },
+
+      // ===== 美洲：北美 =====
+      CAN: { region: "北美", nameZh: "加拿大", nameEn: "Canada", flag: "🇨🇦", capital: "渥太華", color: regionColors["北美"] },
+      USA: { region: "北美", nameZh: "美國", nameEn: "United States", flag: "🇺🇸", capital: "華盛頓哥倫比亞特區", color: regionColors["北美"] },
+      MEX: { region: "北美", nameZh: "墨西哥", nameEn: "Mexico", flag: "🇲🇽", capital: "墨西哥城", color: regionColors["北美"] },
+      GRL: { region: "北美", nameZh: "格陵蘭（丹麥）", nameEn: "Greenland", flag: "🇬🇱", capital: "努克", color: regionColors["北美"] },
+
+      // ===== 美洲：中美洲 =====
+      GTM: { region: "中美洲", nameZh: "瓜地馬拉", nameEn: "Guatemala", flag: "🇬🇹", capital: "瓜地馬拉市", color: regionColors["中美洲"] },
+      BLZ: { region: "中美洲", nameZh: "貝里斯", nameEn: "Belize", flag: "🇧🇿", capital: "貝爾墨潘", color: regionColors["中美洲"] },
+      HND: { region: "中美洲", nameZh: "宏都拉斯", nameEn: "Honduras", flag: "🇭🇳", capital: "德古西加巴", color: regionColors["中美洲"] },
+      SLV: { region: "中美洲", nameZh: "薩爾瓦多", nameEn: "El Salvador", flag: "🇸🇻", capital: "聖薩爾瓦多", color: regionColors["中美洲"] },
+      NIC: { region: "中美洲", nameZh: "尼加拉瓜", nameEn: "Nicaragua", flag: "🇳🇮", capital: "馬拿瓜", color: regionColors["中美洲"] },
+      CRI: { region: "中美洲", nameZh: "哥斯大黎加", nameEn: "Costa Rica", flag: "🇨🇷", capital: "聖荷西", color: regionColors["中美洲"] },
+      PAN: { region: "中美洲", nameZh: "巴拿馬", nameEn: "Panama", flag: "🇵🇦", capital: "巴拿馬城", color: regionColors["中美洲"] },
+
+      // ===== 美洲：加勒比海 =====
+      CUB: { region: "加勒比海", nameZh: "古巴", nameEn: "Cuba", flag: "🇨🇺", capital: "哈瓦那", color: regionColors["加勒比海"] },
+      HTI: { region: "加勒比海", nameZh: "海地", nameEn: "Haiti", flag: "🇭🇹", capital: "太子港", color: regionColors["加勒比海"] },
+      DOM: { region: "加勒比海", nameZh: "多明尼加", nameEn: "Dominican Republic", flag: "🇩🇴", capital: "聖多明哥", color: regionColors["加勒比海"] },
+      JAM: { region: "加勒比海", nameZh: "牙買加", nameEn: "Jamaica", flag: "🇯🇲", capital: "金斯敦", color: regionColors["加勒比海"] },
+      BHS: { region: "加勒比海", nameZh: "巴哈馬", nameEn: "Bahamas", flag: "🇧🇸", capital: "拿索", color: regionColors["加勒比海"] },
+      TTO: { region: "加勒比海", nameZh: "千里達及托巴哥", nameEn: "Trinidad and Tobago", flag: "🇹🇹", capital: "西班牙港", color: regionColors["加勒比海"] },
+      PRI: { region: "加勒比海", nameZh: "波多黎各（美國）", nameEn: "Puerto Rico", flag: "🇵🇷", capital: "聖胡安", color: regionColors["加勒比海"] },
+      BRB: { region: "加勒比海", nameZh: "巴貝多", nameEn: "Barbados", flag: "🇧🇧", capital: "布里奇敦", color: regionColors["加勒比海"] },
+      LCA: { region: "加勒比海", nameZh: "聖露西亞", nameEn: "Saint Lucia", flag: "🇱🇨", capital: "卡斯翠", color: regionColors["加勒比海"] },
+      GRD: { region: "加勒比海", nameZh: "格瑞那達", nameEn: "Grenada", flag: "🇬🇩", capital: "聖喬治", color: regionColors["加勒比海"] },
+      VCT: { region: "加勒比海", nameZh: "聖文森及格瑞那丁", nameEn: "Saint Vincent and the Grenadines", flag: "🇻🇨", capital: "金斯敦", color: regionColors["加勒比海"] },
+      ATG: { region: "加勒比海", nameZh: "安地卡及巴布達", nameEn: "Antigua and Barbuda", flag: "🇦🇬", capital: "聖約翰", color: regionColors["加勒比海"] },
+      DMA: { region: "加勒比海", nameZh: "多米尼克", nameEn: "Dominica", flag: "🇩🇲", capital: "羅索", color: regionColors["加勒比海"] },
+      KNA: { region: "加勒比海", nameZh: "聖克里斯多福及尼維斯", nameEn: "Saint Kitts and Nevis", flag: "🇰🇳", capital: "巴斯特爾", color: regionColors["加勒比海"] },
+
+      // ===== 美洲：南美 =====
+      COL: { region: "南美", nameZh: "哥倫比亞", nameEn: "Colombia", flag: "🇨🇴", capital: "波哥大", color: regionColors["南美"] },
+      VEN: { region: "南美", nameZh: "委內瑞拉", nameEn: "Venezuela", flag: "🇻🇪", capital: "卡拉卡斯", color: regionColors["南美"] },
+      GUY: { region: "南美", nameZh: "蓋亞那", nameEn: "Guyana", flag: "🇬🇾", capital: "喬治敦", color: regionColors["南美"] },
+      SUR: { region: "南美", nameZh: "蘇利南", nameEn: "Suriname", flag: "🇸🇷", capital: "巴拉馬利波", color: regionColors["南美"] },
+      ECU: { region: "南美", nameZh: "厄瓜多", nameEn: "Ecuador", flag: "🇪🇨", capital: "基多", color: regionColors["南美"] },
+      PER: { region: "南美", nameZh: "秘魯", nameEn: "Peru", flag: "🇵🇪", capital: "利馬", color: regionColors["南美"] },
+      BRA: { region: "南美", nameZh: "巴西", nameEn: "Brazil", flag: "🇧🇷", capital: "巴西利亞", color: regionColors["南美"] },
+      BOL: { region: "南美", nameZh: "玻利維亞", nameEn: "Bolivia", flag: "🇧🇴", capital: "蘇克雷／拉巴斯", color: regionColors["南美"] },
+      PRY: { region: "南美", nameZh: "巴拉圭", nameEn: "Paraguay", flag: "🇵🇾", capital: "亞松森", color: regionColors["南美"] },
+      CHL: { region: "南美", nameZh: "智利", nameEn: "Chile", flag: "🇨🇱", capital: "聖地牙哥", color: regionColors["南美"] },
+      ARG: { region: "南美", nameZh: "阿根廷", nameEn: "Argentina", flag: "🇦🇷", capital: "布宜諾斯艾利斯", color: regionColors["南美"] },
+      URY: { region: "南美", nameZh: "烏拉圭", nameEn: "Uruguay", flag: "🇺🇾", capital: "蒙特維多", color: regionColors["南美"] },
+
+      // ===== 亞洲：北亞 =====
+      RUS: { region: "北亞", nameZh: "俄羅斯", nameEn: "Russia", flag: "🇷🇺", capital: "莫斯科", color: regionColors["北亞"] },
+
+      // ===== 亞洲：東亞 =====
+      TWN: { region: "東亞", nameZh: "台灣", nameEn: "Taiwan", flag: "🇹🇼", capital: "台北市", color: regionColors["東亞"] },
+      JPN: { region: "東亞", nameZh: "日本", nameEn: "Japan", flag: "🇯🇵", capital: "東京都", color: regionColors["東亞"] },
+      KOR: { region: "東亞", nameZh: "韓國", nameEn: "South Korea", flag: "🇰🇷", capital: "首爾", color: regionColors["東亞"] },
+      PRK: { region: "東亞", nameZh: "北韓", nameEn: "North Korea", flag: "🇰🇵", capital: "平壤", color: regionColors["東亞"] },
+      CHN: { region: "東亞", nameZh: "中國", nameEn: "China", flag: "🇨🇳", capital: "北京", color: regionColors["東亞"] },
+      MNG: { region: "東亞", nameZh: "蒙古", nameEn: "Mongolia", flag: "🇲🇳", capital: "烏蘭巴托", color: regionColors["東亞"] },
+
+      // ===== 亞洲：東南亞 =====
+      VNM: { region: "東南亞", nameZh: "越南", nameEn: "Vietnam", flag: "🇻🇳", capital: "河內", color: regionColors["東南亞"] },
+      LAO: { region: "東南亞", nameZh: "寮國", nameEn: "Laos", flag: "🇱🇦", capital: "永珍", color: regionColors["東南亞"] },
+      KHM: { region: "東南亞", nameZh: "柬埔寨", nameEn: "Cambodia", flag: "🇰🇭", capital: "金邊", color: regionColors["東南亞"] },
+      THA: { region: "東南亞", nameZh: "泰國", nameEn: "Thailand", flag: "🇹🇭", capital: "曼谷", color: regionColors["東南亞"] },
+      MMR: { region: "東南亞", nameZh: "緬甸", nameEn: "Myanmar", flag: "🇲🇲", capital: "奈比多", color: regionColors["東南亞"] },
+      MYS: { region: "東南亞", nameZh: "馬來西亞", nameEn: "Malaysia", flag: "🇲🇾", capital: "吉隆坡", color: regionColors["東南亞"] },
+      SGP: { region: "東南亞", nameZh: "新加坡", nameEn: "Singapore", flag: "🇸🇬", capital: "新加坡", color: regionColors["東南亞"] },
+      BRN: { region: "東南亞", nameZh: "汶萊", nameEn: "Brunei", flag: "🇧🇳", capital: "斯里巴加灣市", color: regionColors["東南亞"] },
+      IDN: { region: "東南亞", nameZh: "印尼", nameEn: "Indonesia", flag: "🇮🇩", capital: "雅加達", color: regionColors["東南亞"] },
+      PHL: { region: "東南亞", nameZh: "菲律賓", nameEn: "Philippines", flag: "🇵🇭", capital: "馬尼拉", color: regionColors["東南亞"] },
+      TLS: { region: "東南亞", nameZh: "東帝汶", nameEn: "Timor-Leste", flag: "🇹🇱", capital: "帝力", color: regionColors["東南亞"] },
+
+      // ===== 亞洲：南亞 =====
+      IND: { region: "南亞", nameZh: "印度", nameEn: "India", flag: "🇮🇳", capital: "新德里", color: regionColors["南亞"] },
+      PAK: { region: "南亞", nameZh: "巴基斯坦", nameEn: "Pakistan", flag: "🇵🇰", capital: "伊斯蘭瑪巴德", color: regionColors["南亞"] },
+      BGD: { region: "南亞", nameZh: "孟加拉", nameEn: "Bangladesh", flag: "🇧🇩", capital: "達卡", color: regionColors["南亞"] },
+      LKA: { region: "南亞", nameZh: "斯里蘭卡", nameEn: "Sri Lanka", flag: "🇱🇰", capital: "可倫坡／斯里賈亞瓦德納普拉科特", color: regionColors["南亞"] },
+      NPL: { region: "南亞", nameZh: "尼泊爾", nameEn: "Nepal", flag: "🇳🇵", capital: "加德滿都", color: regionColors["南亞"] },
+      BTN: { region: "南亞", nameZh: "不丹", nameEn: "Bhutan", flag: "🇧🇹", capital: "廷布", color: regionColors["南亞"] },
+      MDV: { region: "南亞", nameZh: "馬爾地夫", nameEn: "Maldives", flag: "🇲🇻", capital: "瑪律", color: regionColors["南亞"] },
+      AFG: { region: "南亞", nameZh: "阿富汗", nameEn: "Afghanistan", flag: "🇦🇫", capital: "喀布爾", color: regionColors["南亞"] },
+
+      // ===== 亞洲：中亞 =====
+      KAZ: { region: "中亞", nameZh: "哈薩克", nameEn: "Kazakhstan", flag: "🇰🇿", capital: "阿斯塔納", color: regionColors["中亞"] },
+      UZB: { region: "中亞", nameZh: "烏茲別克", nameEn: "Uzbekistan", flag: "🇺🇿", capital: "塔什干", color: regionColors["中亞"] },
+      TKM: { region: "中亞", nameZh: "土庫曼", nameEn: "Turkmenistan", flag: "🇹🇲", capital: "阿什哈巴德", color: regionColors["中亞"] },
+      KGZ: { region: "中亞", nameZh: "吉爾吉斯", nameEn: "Kyrgyzstan", flag: "🇰🇬", capital: "比什凱克", color: regionColors["中亞"] },
+      TJK: { region: "中亞", nameZh: "塔吉克", nameEn: "Tajikistan", flag: "🇹🇯", capital: "杜尚別", color: regionColors["中亞"] },
+
+      // ===== 亞洲：西亞 =====
+      TUR: { region: "西亞", nameZh: "土耳其", nameEn: "Turkey", flag: "🇹🇷", capital: "安卡拉", color: regionColors["西亞"] },
+      CYP: { region: "西亞", nameZh: "賽普勒斯", nameEn: "Cyprus", flag: "🇨🇾", capital: "尼科西亞", color: regionColors["西亞"] },
+      SYR: { region: "西亞", nameZh: "敘利亞", nameEn: "Syria", flag: "🇸🇾", capital: "大馬士革", color: regionColors["西亞"] },
+      LBN: { region: "西亞", nameZh: "黎巴嫩", nameEn: "Lebanon", flag: "🇱🇧", capital: "貝魯特", color: regionColors["西亞"] },
+      ISR: { region: "西亞", nameZh: "以色列", nameEn: "Israel", flag: "🇮🇱", capital: "耶路撒冷", color: regionColors["西亞"] },
+      PSE: { region: "西亞", nameZh: "巴勒斯坦", nameEn: "Palestine", flag: "🇵🇸", capital: "拉姆安拉／東耶路撒冷", color: regionColors["西亞"] },
+      JOR: { region: "西亞", nameZh: "約旦", nameEn: "Jordan", flag: "🇯🇴", capital: "安曼", color: regionColors["西亞"] },
+      IRQ: { region: "西亞", nameZh: "伊拉克", nameEn: "Iraq", flag: "🇮🇶", capital: "巴格達", color: regionColors["西亞"] },
+      IRN: { region: "西亞", nameZh: "伊朗", nameEn: "Iran", flag: "🇮🇷", capital: "德黑蘭", color: regionColors["西亞"] },
+      SAU: { region: "西亞", nameZh: "沙烏地阿拉伯", nameEn: "Saudi Arabia", flag: "🇸🇦", capital: "利雅德", color: regionColors["西亞"] },
+      KWT: { region: "西亞", nameZh: "科威特", nameEn: "Kuwait", flag: "🇰🇼", capital: "科威特城", color: regionColors["西亞"] },
+      BHR: { region: "西亞", nameZh: "巴林", nameEn: "Bahrain", flag: "🇧🇭", capital: "麥納瑪", color: regionColors["西亞"] },
+      QAT: { region: "西亞", nameZh: "卡達", nameEn: "Qatar", flag: "🇶🇦", capital: "杜哈", color: regionColors["西亞"] },
+      ARE: { region: "西亞", nameZh: "阿聯酋", nameEn: "United Arab Emirates", flag: "🇦🇪", capital: "阿布達比", color: regionColors["西亞"] },
+      OMN: { region: "西亞", nameZh: "阿曼", nameEn: "Oman", flag: "🇴🇲", capital: "馬斯喀特", color: regionColors["西亞"] },
+      YEM: { region: "西亞", nameZh: "葉門", nameEn: "Yemen", flag: "🇾🇪", capital: "沙那", color: regionColors["西亞"] },
+      GEO: { region: "西亞", nameZh: "喬治亞", nameEn: "Georgia", flag: "🇬🇪", capital: "提比里斯", color: regionColors["西亞"] },
+      ARM: { region: "西亞", nameZh: "亞美尼亞", nameEn: "Armenia", flag: "🇦🇲", capital: "葉里溫", color: regionColors["西亞"] },
+      AZE: { region: "西亞", nameZh: "亞塞拜然", nameEn: "Azerbaijan", flag: "🇦🇿", capital: "巴庫", color: regionColors["西亞"] },
+
+      // ===== 非洲：北非 =====
+      MAR: { region: "北非", nameZh: "摩洛哥", nameEn: "Morocco", flag: "🇲🇦", capital: "拉巴特", color: regionColors["北非"] },
+      DZA: { region: "北非", nameZh: "阿爾及利亞", nameEn: "Algeria", flag: "🇩🇿", capital: "阿爾及爾", color: regionColors["北非"] },
+      TUN: { region: "北非", nameZh: "突尼西亞", nameEn: "Tunisia", flag: "🇹🇳", capital: "突尼斯", color: regionColors["北非"] },
+      LBY: { region: "北非", nameZh: "利比亞", nameEn: "Libya", flag: "🇱🇾", capital: "的黎波里", color: regionColors["北非"] },
+      EGY: { region: "北非", nameZh: "埃及", nameEn: "Egypt", flag: "🇪🇬", capital: "開羅", color: regionColors["北非"] },
+      SDN: { region: "北非", nameZh: "蘇丹", nameEn: "Sudan", flag: "🇸🇩", capital: "喀土穆", color: regionColors["北非"] },
+
+      // ===== 非洲：西非 =====
+      MRT: { region: "西非", nameZh: "茅利塔尼亞", nameEn: "Mauritania", flag: "🇲🇷", capital: "諾克少", color: regionColors["西非"] },
+      MLI: { region: "西非", nameZh: "馬利", nameEn: "Mali", flag: "🇲🇱", capital: "巴馬科", color: regionColors["西非"] },
+      NER: { region: "西非", nameZh: "尼日", nameEn: "Niger", flag: "🇳🇪", capital: "尼阿美", color: regionColors["西非"] },
+      SEN: { region: "西非", nameZh: "塞內加爾", nameEn: "Senegal", flag: "🇸🇳", capital: "達喀爾", color: regionColors["西非"] },
+      GMB: { region: "西非", nameZh: "甘比亞", nameEn: "Gambia", flag: "🇬🇲", capital: "班珠爾", color: regionColors["西非"] },
+      GNB: { region: "西非", nameZh: "幾內亞比索", nameEn: "Guinea-Bissau", flag: "🇬🇼", capital: "比索", color: regionColors["西非"] },
+      GIN: { region: "西非", nameZh: "幾內亞", nameEn: "Guinea", flag: "🇬🇳", capital: "柯那克里", color: regionColors["西非"] },
+      SLE: { region: "西非", nameZh: "獅子山", nameEn: "Sierra Leone", flag: "🇸🇱", capital: "自由城", color: regionColors["西非"] },
+      LBR: { region: "西非", nameZh: "賴比瑞亞", nameEn: "Liberia", flag: "🇱🇷", capital: "蒙羅維亞", color: regionColors["西非"] },
+      CIV: { region: "西非", nameZh: "象牙海岸", nameEn: "Côte d'Ivoire", flag: "🇨🇮", capital: "雅穆蘇克羅", color: regionColors["西非"] },
+      BFA: { region: "西非", nameZh: "布吉納法索", nameEn: "Burkina Faso", flag: "🇧🇫", capital: "瓦加杜古", color: regionColors["西非"] },
+      GHA: { region: "西非", nameZh: "迦納", nameEn: "Ghana", flag: "🇬🇭", capital: "阿克拉", color: regionColors["西非"] },
+      TGO: { region: "西非", nameZh: "多哥", nameEn: "Togo", flag: "🇹🇬", capital: "洛美", color: regionColors["西非"] },
+      BEN: { region: "西非", nameZh: "貝南", nameEn: "Benin", flag: "🇧🇯", capital: "波多諾伏", color: regionColors["西非"] },
+      NGA: { region: "西非", nameZh: "奈及利亞", nameEn: "Nigeria", flag: "🇳🇬", capital: "阿布賈", color: regionColors["西非"] },
+      CPV: { region: "西非", nameZh: "維德角", nameEn: "Cabo Verde", flag: "🇨🇻", capital: "培亞", color: regionColors["西非"] },
+
+      // ===== 非洲：中非 =====
+      TCD: { region: "中非", nameZh: "查德", nameEn: "Chad", flag: "🇹🇩", capital: "恩將納", color: regionColors["中非"] },
+      CMR: { region: "中非", nameZh: "喀麥隆", nameEn: "Cameroon", flag: "🇨🇲", capital: "雅溫德", color: regionColors["中非"] },
+      CAF: { region: "中非", nameZh: "中非共和國", nameEn: "Central African Republic", flag: "🇨🇫", capital: "班基", color: regionColors["中非"] },
+      GNQ: { region: "中非", nameZh: "赤道幾內亞", nameEn: "Equatorial Guinea", flag: "🇬🇶", capital: "馬拉博", color: regionColors["中非"] },
+      GAB: { region: "中非", nameZh: "加彭", nameEn: "Gabon", flag: "🇬🇦", capital: "自由市", color: regionColors["中非"] },
+      COG: { region: "中非", nameZh: "剛果共和國", nameEn: "Republic of the Congo", flag: "🇨🇬", capital: "布拉柴維爾", color: regionColors["中非"] },
+      COD: { region: "中非", nameZh: "剛果民主共和國", nameEn: "DR Congo", flag: "🇨🇩", capital: "金夏沙", color: regionColors["中非"] },
+      STP: { region: "中非", nameZh: "聖多美普林西比", nameEn: "São Tomé and Príncipe", flag: "🇸🇹", capital: "聖多美", color: regionColors["中非"] },
+      AGO: { region: "中非", nameZh: "安哥拉", nameEn: "Angola", flag: "🇦🇴", capital: "羅安達", color: regionColors["中非"] },
+
+      // ===== 非洲：東非 =====
+      SSD: { region: "東非", nameZh: "南蘇丹", nameEn: "South Sudan", flag: "🇸🇸", capital: "朱巴", color: regionColors["東非"] },
+      ERI: { region: "東非", nameZh: "厄利垂亞", nameEn: "Eritrea", flag: "🇪🇷", capital: "阿斯馬拉", color: regionColors["東非"] },
+      ETH: { region: "東非", nameZh: "衣索比亞", nameEn: "Ethiopia", flag: "🇪🇹", capital: "阿迪斯阿貝巴", color: regionColors["東非"] },
+      DJI: { region: "東非", nameZh: "吉布地", nameEn: "Djibouti", flag: "🇩🇯", capital: "吉布地市", color: regionColors["東非"] },
+      SOM: { region: "東非", nameZh: "索馬利亞", nameEn: "Somalia", flag: "🇸🇴", capital: "摩加迪休", color: regionColors["東非"] },
+      KEN: { region: "東非", nameZh: "肯亞", nameEn: "Kenya", flag: "🇰🇪", capital: "奈洛比", color: regionColors["東非"] },
+      UGA: { region: "東非", nameZh: "烏干達", nameEn: "Uganda", flag: "🇺🇬", capital: "康培拉", color: regionColors["東非"] },
+      RWA: { region: "東非", nameZh: "盧安達", nameEn: "Rwanda", flag: "🇷🇼", capital: "吉佳利", color: regionColors["東非"] },
+      BDI: { region: "東非", nameZh: "蒲隆地", nameEn: "Burundi", flag: "🇧🇮", capital: "吉特加", color: regionColors["東非"] },
+      TZA: { region: "東非", nameZh: "坦尚尼亞", nameEn: "Tanzania", flag: "🇹🇿", capital: "杜篤瑪", color: regionColors["東非"] },
+      MWI: { region: "東非", nameZh: "馬拉威", nameEn: "Malawi", flag: "🇲🇼", capital: "里朗威", color: regionColors["東非"] },
+      ZMB: { region: "東非", nameZh: "尚比亞", nameEn: "Zambia", flag: "🇿🇲", capital: "路沙卡", color: regionColors["東非"] },
+      ZWE: { region: "東非", nameZh: "辛巴威", nameEn: "Zimbabwe", flag: "🇿🇼", capital: "哈拉雷", color: regionColors["東非"] },
+      MOZ: { region: "東非", nameZh: "莫三比克", nameEn: "Mozambique", flag: "🇲🇿", capital: "馬布多", color: regionColors["東非"] },
+      MDG: { region: "東非", nameZh: "馬達加斯加", nameEn: "Madagascar", flag: "🇲🇬", capital: "安塔那那利佛", color: regionColors["東非"] },
+      COM: { region: "東非", nameZh: "葛摩", nameEn: "Comoros", flag: "🇰🇲", capital: "莫洛尼", color: regionColors["東非"] },
+      SYC: { region: "東非", nameZh: "塞席爾", nameEn: "Seychelles", flag: "🇸🇨", capital: "維多利亞", color: regionColors["東非"] },
+      MUS: { region: "東非", nameZh: "模里西斯", nameEn: "Mauritius", flag: "🇲🇺", capital: "路易港", color: regionColors["東非"] },
+
+      // ===== 非洲：南非 =====
+      NAM: { region: "南非", nameZh: "納米比亞", nameEn: "Namibia", flag: "🇳🇦", capital: "溫得和克", color: regionColors["南非"] },
+      BWA: { region: "南非", nameZh: "波札那", nameEn: "Botswana", flag: "🇧🇼", capital: "嘉柏隆里", color: regionColors["南非"] },
+      ZAF: { region: "南非", nameZh: "南非", nameEn: "South Africa", flag: "🇿🇦", capital: "普勒托利亞／開普敦／布隆泉", color: regionColors["南非"] },
+      LSO: { region: "南非", nameZh: "賴索托", nameEn: "Lesotho", flag: "🇱🇸", capital: "馬塞盧", color: regionColors["南非"] },
+      SWZ: { region: "南非", nameZh: "史瓦帝尼", nameEn: "Eswatini", flag: "🇸🇿", capital: "墨巴本", color: regionColors["南非"] },
+
+      // ===== 大洋洲 =====
+      AUS: { region: "大洋洲", nameZh: "澳洲", nameEn: "Australia", flag: "🇦🇺", capital: "坎培拉", color: regionColors["大洋洲"] },
+      NZL: { region: "大洋洲", nameZh: "紐西蘭", nameEn: "New Zealand", flag: "🇳🇿", capital: "威靈頓", color: regionColors["大洋洲"] },
+      PNG: { region: "大洋洲", nameZh: "巴布亞紐幾內亞", nameEn: "Papua New Guinea", flag: "🇵🇬", capital: "莫士比港", color: regionColors["大洋洲"] },
+      FJI: { region: "大洋洲", nameZh: "斐濟", nameEn: "Fiji", flag: "🇫🇯", capital: "蘇瓦", color: regionColors["大洋洲"] },
+      SLB: { region: "大洋洲", nameZh: "索羅門群島", nameEn: "Solomon Islands", flag: "🇸🇧", capital: "荷尼阿拉", color: regionColors["大洋洲"] },
+      VUT: { region: "大洋洲", nameZh: "萬那杜", nameEn: "Vanuatu", flag: "🇻🇺", capital: "維拉港", color: regionColors["大洋洲"] },
+      WSM: { region: "大洋洲", nameZh: "薩摩亞", nameEn: "Samoa", flag: "🇼🇸", capital: "阿皮亞", color: regionColors["大洋洲"] },
+      TON: { region: "大洋洲", nameZh: "東加", nameEn: "Tonga", flag: "🇹🇴", capital: "努瓜婁發", color: regionColors["大洋洲"] },
+      KIR: { region: "大洋洲", nameZh: "吉里巴斯", nameEn: "Kiribati", flag: "🇰🇮", capital: "塔拉瓦", color: regionColors["大洋洲"] },
+      FSM: { region: "大洋洲", nameZh: "密克羅尼西亞聯邦", nameEn: "Micronesia", flag: "🇫🇲", capital: "帕利基爾", color: regionColors["大洋洲"] },
+      MHL: { region: "大洋洲", nameZh: "馬紹爾群島", nameEn: "Marshall Islands", flag: "🇲🇭", capital: "馬朱羅", color: regionColors["大洋洲"] },
+      PLW: { region: "大洋洲", nameZh: "帛琉", nameEn: "Palau", flag: "🇵🇼", capital: "恩吉魯穆德", color: regionColors["大洋洲"] },
+      NRU: { region: "大洋洲", nameZh: "諾魯", nameEn: "Nauru", flag: "🇳🇷", capital: "亞倫", color: regionColors["大洋洲"] },
+      TUV: { region: "大洋洲", nameZh: "吐瓦魯", nameEn: "Tuvalu", flag: "🇹🇻", capital: "富納富提", color: regionColors["大洋洲"] }
+    };
+
+    let geojsonLayer;
+
+    // 4. 更新側邊欄函式
+    function updateSidebar(id, fallbackName) {
+      const info = countryData[id];
+      document.getElementById('placeholder').style.display = 'none';
+      document.getElementById('info-card').style.display = 'block';
+
+      const badge = document.getElementById('region-badge');
+      if (info) {
+        badge.textContent = info.region;
+        badge.style.backgroundColor = info.color;
+        document.getElementById('flag').textContent = info.flag;
+        document.getElementById('name-zh').textContent = info.nameZh;
+        document.getElementById('name-en').textContent = info.nameEn;
+        document.getElementById('capital').textContent = info.capital;
+        document.getElementById('iso-code').textContent = id;
+      } else {
+        badge.textContent = "未分類地區";
+        badge.style.backgroundColor = "#94a3b8";
+        document.getElementById('flag').textContent = "🌍";
+        document.getElementById('name-zh').textContent = fallbackName || id;
+        document.getElementById('name-en').textContent = id || "UNKNOWN";
+        document.getElementById('capital').textContent = "暫無資料";
+        document.getElementById('iso-code').textContent = id;
+      }
+    }
+
+    // 5. 用 fetch() 讀取真實世界國界 GeoJSON
+    const geoJsonUrl = 'https://raw.githubusercontent.com/johan/world.geo.json/master/countries.geo.json';
+
+    fetch(geoJsonUrl)
+      .then(response => response.json())
+      .then(geoJsonData => {
+        document.getElementById('placeholder').innerHTML =
+          '地圖載入完成！<br />請在地圖上點擊任一彩色國家區塊，查看它的所屬分區、首都與專屬氣候成因。';
+
+        geojsonLayer = L.geoJSON(geoJsonData, {
+          style: function(feature) {
+            const id = feature.id;
+            const info = countryData[id];
+            return {
+              fillColor: info ? info.color : '#cbd5e1',
+              weight: 1,
+              opacity: 1,
+              color: '#ffffff',
+              fillOpacity: info ? 0.78 : 0.45
+            };
+          },
+          onEachFeature: function(feature, layer) {
+            const id = feature.id;
+            const enName = feature.properties ? feature.properties.name : id;
+            const info = countryData[id];
+
+            layer.on({
+              mouseover: function(e) {
+                const target = e.target;
+                target.setStyle({ weight: 2, fillOpacity: 0.95 });
+                target.bringToFront();
+              },
+              mouseout: function(e) {
+                if (isClimateMode) {
+                  const cKey = countryClimate[id];
+                  const color = cKey ? climateConfig[cKey].color : '#cbd5e1';
+                  e.target.setStyle({ weight: 1, fillColor: color, fillOpacity: cKey ? 0.78 : 0.4 });
+                } else {
+                  geojsonLayer.resetStyle(e.target);
+                }
+              },
+              click: function(e) {
+                updateSidebar(id, enName);
+                if (id === 'FRA') {
+                  map.setView([46.5, 2.2], 5);
+                } else if (id === 'USA') {
+                  map.setView([39.8, -98.5], 4);
+                } else if (id === 'RUS') {
+                  map.setView([61.5, 95.0], 3);
+                } else {
+                  map.fitBounds(e.target.getBounds(), { padding: [50, 50], maxZoom: 6 });
+                }
+              }
+            });
+
+            layer.bindTooltip(info ? `${info.flag} ${info.nameZh}` : enName, { sticky: true });
+          }
+        }).addTo(map);
+      })
+      .catch(error => {
+        console.error('載入 GeoJSON 失敗：', error);
+        document.getElementById('placeholder').textContent =
+          '國界資料載入失敗，請確認網路連線正常後重新整理預覽。';
+      });
+
+    // 快速飛往區域按鈕
+    function flyToRegion(coords, zoom) {
+      map.flyTo(coords, zoom);
+    }
+
+    // =========================================================
+    // 功能 1：全球氣候分帶著色模式
+    // =========================================================
+    const climateConfig = {
+      tropical: { label: "熱帶氣候", color: "#ef4444" },
+      arid:     { label: "乾燥氣候", color: "#eab308" },
+      temperate:{ label: "溫帶氣候", color: "#22c55e" },
+      cold:     { label: "冷溫帶 / 副極地", color: "#3b82f6" },
+      polar:    { label: "寒帶 / 高地", color: "#a855f7" }
+    };
+
+    const countryClimate = {
+      // 熱帶
+      BLZ:"tropical", GTM:"tropical", HND:"tropical", SLV:"tropical", NIC:"tropical", CRI:"tropical", PAN:"tropical",
+      CUB:"tropical", HTI:"tropical", DOM:"tropical", JAM:"tropical", BHS:"tropical", TTO:"tropical", PRI:"tropical",
+      BRB:"tropical", LCA:"tropical", GRD:"tropical", VCT:"tropical", ATG:"tropical", DMA:"tropical", KNA:"tropical",
+      COL:"tropical", VEN:"tropical", GUY:"tropical", SUR:"tropical", ECU:"tropical", BRA:"tropical", PER:"tropical",
+      VNM:"tropical", LAO:"tropical", KHM:"tropical", THA:"tropical", MMR:"tropical", MYS:"tropical", SGP:"tropical",
+      BRN:"tropical", IDN:"tropical", PHL:"tropical", TLS:"tropical", BGD:"tropical", LKA:"tropical", MDV:"tropical",
+      GMB:"tropical", GNB:"tropical", GIN:"tropical", SLE:"tropical", LBR:"tropical", CIV:"tropical", GHA:"tropical",
+      TGO:"tropical", BEN:"tropical", NGA:"tropical", CMR:"tropical", CAF:"tropical", GNQ:"tropical", GAB:"tropical",
+      COG:"tropical", COD:"tropical", STP:"tropical", AGO:"tropical", SSD:"tropical", UGA:"tropical", RWA:"tropical",
+      BDI:"tropical", TZA:"tropical", MWI:"tropical", ZMB:"tropical", MOZ:"tropical", MDG:"tropical", COM:"tropical",
+      SYC:"tropical", MUS:"tropical", PNG:"tropical", FJI:"tropical", SLB:"tropical", VUT:"tropical", WSM:"tropical",
+      TON:"tropical", KIR:"tropical", FSM:"tropical", MHL:"tropical", PLW:"tropical", NRU:"tropical", TUV:"tropical",
+      // 乾燥
+      MEX:"arid", AUS:"arid", MNG:"arid", AFG:"arid", PAK:"arid", KAZ:"arid", UZB:"arid", TKM:"arid",
+      SYR:"arid", JOR:"arid", IRQ:"arid", IRN:"arid", SAU:"arid", KWT:"arid", BHR:"arid", QAT:"arid",
+      ARE:"arid", OMN:"arid", YEM:"arid", MAR:"arid", DZA:"arid", TUN:"arid", LBY:"arid", EGY:"arid",
+      SDN:"arid", MRT:"arid", MLI:"arid", NER:"arid", SEN:"arid", BFA:"arid", CPV:"arid", TCD:"arid",
+      ERI:"arid", DJI:"arid", SOM:"arid", NAM:"arid", BWA:"arid",
+      // 溫帶
+      TWN:"temperate", JPN:"temperate", KOR:"temperate", CHN:"temperate", IND:"temperate",
+      GBR:"temperate", IRL:"temperate", FRA:"temperate", BEL:"temperate", NLD:"temperate", LUX:"temperate", MCO:"temperate",
+      DEU:"temperate", CHE:"temperate", AUT:"temperate", LIE:"temperate",
+      PRT:"temperate", ESP:"temperate", AND:"temperate", ITA:"temperate", SMR:"temperate", VAT:"temperate", MLT:"temperate",
+      GRC:"temperate", SVN:"temperate", HRV:"temperate", BIH:"temperate", SRB:"temperate", MNE:"temperate", ALB:"temperate",
+      MKD:"temperate", XKX:"temperate", BGR:"temperate", ROU:"temperate",
+      USA:"temperate", CHL:"temperate", ARG:"temperate", URY:"temperate", PRY:"temperate", BOL:"temperate",
+      NZL:"temperate", ZAF:"temperate", LSO:"temperate", SWZ:"temperate", ZWE:"temperate", KEN:"temperate", ETH:"temperate",
+      TUR:"temperate", CYP:"temperate", LBN:"temperate", ISR:"temperate", PSE:"temperate", GEO:"temperate", ARM:"temperate", AZE:"temperate",
+      // 冷溫帶 / 副極地
+      NOR:"cold", SWE:"cold", FIN:"cold", DNK:"cold", EST:"cold", LVA:"cold", LTU:"cold",
+      POL:"cold", CZE:"cold", SVK:"cold", HUN:"cold", UKR:"cold", BLR:"cold", MDA:"cold",
+      CAN:"cold", RUS:"cold", PRK:"cold",
+      // 寒帶 / 高地
+      ISL:"polar", GRL:"polar", NPL:"polar", BTN:"polar", KGZ:"polar", TJK:"polar"
+    };
+
+    let isClimateMode = false;
+
+    const sidebarEl = document.getElementById('sidebar');
+    const climatePanel = document.createElement('div');
+    climatePanel.style.cssText = 'margin-top: 14px; padding-top: 12px; border-top: 1px solid #edf2f7;';
+    climatePanel.innerHTML = `
+      <div style="font-size: 0.8rem; color: #64748b; margin-bottom: 8px; font-weight: 600;">著色模式：</div>
+      <div style="display: flex; gap: 6px; margin-bottom: 10px;">
+        <button id="btn-region-mode" class="nav-btn" style="flex:1; background:#1e293b; color:#fff; border-color:#1e293b;">地理分區</button>
+        <button id="btn-climate-mode" class="nav-btn" style="flex:1;">氣候分帶</button>
+      </div>
+      <div id="climate-legend" style="display:none; flex-wrap:wrap; gap:6px 10px; font-size:0.78rem; color:#475569;">
+        ${Object.values(climateConfig).map(c =>
+          `<div style="display:flex; align-items:center; gap:5px;">
+            <span style="width:12px; height:12px; border-radius:3px; background:${c.color}; display:inline-block;"></span>${c.label}
+          </div>`
+        ).join('')}
+      </div>
+    `;
+    sidebarEl.insertBefore(climatePanel, sidebarEl.querySelector('.quick-nav'));
+
+    function applyMapColorMode() {
+      if (!geojsonLayer) return;
+      geojsonLayer.eachLayer(layer => {
+        const id = layer.feature.id;
+        if (isClimateMode) {
+          const cKey = countryClimate[id];
+          const color = cKey ? climateConfig[cKey].color : '#cbd5e1';
+          layer.setStyle({ fillColor: color, fillOpacity: cKey ? 0.78 : 0.4 });
+        } else {
+          geojsonLayer.resetStyle(layer);
+        }
+      });
+
+      const btnR = document.getElementById('btn-region-mode');
+      const btnC = document.getElementById('btn-climate-mode');
+      const legend = document.getElementById('climate-legend');
+
+      if (isClimateMode) {
+        btnC.style.background = '#1e293b'; btnC.style.color = '#fff'; btnC.style.borderColor = '#1e293b';
+        btnR.style.background = '#fff'; btnR.style.color = '#334155'; btnR.style.borderColor = '#cbd5e1';
+        legend.style.display = 'flex';
+      } else {
+        btnR.style.background = '#1e293b'; btnR.style.color = '#fff'; btnR.style.borderColor = '#1e293b';
+        btnC.style.background = '#fff'; btnC.style.color = '#334155'; btnC.style.borderColor = '#cbd5e1';
+        legend.style.display = 'none';
+      }
+    }
+
+    document.getElementById('btn-region-mode').onclick = () => { isClimateMode = false; applyMapColorMode(); };
+    document.getElementById('btn-climate-mode').onclick = () => { isClimateMode = true; applyMapColorMode(); };
+
+    // =========================================================
+    // 功能 2：各國專屬氣候成因對照表與側邊欄卡片
+    // =========================================================
+    const countryClimateDetail = {
+      TWN: [
+        "北回歸線橫貫：全島跨越熱帶與副熱帶，太陽輻射充足，平地年均溫高，呈現夏長冬短的特徵。",
+        "東亞季風交替：冬季受蒙古冷高壓帶來的東北季風影響，北部迎風面陰雨；夏季吹西南季風，帶來豐沛水氣與午後雷陣雨。",
+        "地形與黑潮：中央山脈南北縱貫，形成明顯的迎風面多雨與背風面雨影效應（如秋冬的宜蘭 vs. 中南部）；東部外海黑潮暖流經過，增溫增濕並助長梅雨與颱風發展。"
+      ],
+      JPN: [
+        "南北狹長與緯度跨度：從北海道的冷溫帶到沖繩的副熱帶，氣候垂直與緯度差異極大。",
+        "冬夏季節風與日本海效應：冬季西北季風經過較溫暖的日本海吸飽水氣，撞擊本州中央山脈，在「日本海側（裏日本）」降下豪雪，太平洋側則晴朗乾燥。",
+        "雙洋流交會：太平洋側有黑潮暖流調節，北方的親潮涼流則在北海道東部帶來海霧與冷涼夏季。"
+      ],
+      KOR: [
+        "半島與大陸性過渡：三面環海但緊鄰歐亞大陸東緣，冬季受西伯利亞冷高壓強勢影響，氣溫明顯低於同緯度的日本。",
+        "季風與梅雨（長霖）：夏季東南季風帶來高溫多雨，6～7 月有明顯的滯留鋒降雨。",
+        "太白山脈阻擋：東部海岸較窄、冬季受地形抬升偶有降雪，西部平原受大陸冷氣團直驅，年溫差顯著。"
+      ],
+      CHN: [
+        "季風區與非季風區分明：東部受太平洋與印度洋季風控制，夏季高溫多雨；西北內陸（新疆、內蒙古）因距海遙遠且受高山阻隔，水氣難入，形成廣大沙漠與草原。",
+        "青藏高原屏障：平均海拔超過 4,000 公尺，既形成高地寒帶氣候，也改變了東亞的西風分流與季風路徑。",
+        "南北溫差大：冬季秦嶺－淮河一線大約對應 0°C 等溫線，北方嚴寒結冰，南方相對溫和。"
+      ],
+      MNG: [
+        "深居歐亞內陸：完全不臨海，遠離太平洋與北冰洋水氣來源，年降水量稀少，呈現典型的溫帶草原與戈壁沙漠氣候。",
+        "極端大陸性：缺乏海洋調節，加上平均海拔較高，夏季短暫溫暖、冬季漫長酷寒，年溫差與日溫差皆極大。",
+        "西伯利亞高壓源地：冬季冷高壓盤踞，晴朗乾燥且常伴隨強風與沙塵暴。"
+      ],
+      GBR: [
+        "盛行西風帶：大不列顛島位於中緯度西風帶，全年都有來自大西洋的潮濕空氣移入。",
+        "北大西洋暖流：高緯度卻能維持冬暖夏涼、不結冰的海岸，全靠北大西洋暖流增溫調節，是典型的溫帶海洋性氣候。",
+        "東西雨量差異：西部的威爾斯與蘇格蘭高地位於迎風面，地形雨豐沛；東部倫敦一帶位於背風側，相對乾燥。"
+      ],
+      FRA: [
+        "多元交會位置：西臨大西洋受西風與暖流影響（海洋性）；南部緊鄰地中海，受副熱帶高壓與西風交替影響（夏乾冬雨）；東部內陸則漸趨大陸性。",
+        "地形缺口與山脈：西北部平原缺乏高山阻擋，海洋濕氣能深入內陸；阿爾卑斯山與庇里牛斯山則形成局部高地氣候。"
+      ],
+      ISL: [
+        "極圈邊緣的「冰與火」：緯度高，夏季日照長但涼冷，冬季日照極短。",
+        "伊爾明格暖流（北大西洋暖流支流）：使冰島南部與西部沿海冬季氣溫比同緯度的格陵蘭或加拿大北部高出許多，大多數港口終年不凍。",
+        "冰島低壓與火山地形：位於大西洋極鋒與低壓活動頻繁區，天氣多變、強風與降水頻繁；中央高原與冰帽則維持寒帶景觀。"
+      ],
+      NOR: [
+        "北大西洋暖流與峽灣：雖然國土大半位於高緯度，西岸受暖流與西風影響，峽灣海岸冬季意外溫和且多雨雪。",
+        "斯堪地那維亞山脈阻隔：山脈緊貼西岸，形成極強的地形雨（如卑爾根終年多雨）；東側背風面則轉為較乾燥、冬季更嚴寒的冷溫帶大陸性氣候。"
+      ],
+      ITA: [
+        "典型的地中海型氣候：夏季受副熱帶高壓北移籠罩，晴朗炎熱乾燥；冬季高壓南移、盛行西風帶來溫帶氣旋與降雨。",
+        "阿爾卑斯山屏障：北部高聳的阿爾卑斯山阻擋了來自北歐的極地冷空氣，保護義大利半島冬季不至於過度嚴寒。",
+        "亞平寧山脈縱貫：半島東西兩側雨量與氣溫分布略有差異，北部波河平原則偏副熱帶濕潤與大陸性過渡。"
+      ]
+    };
+
+    Object.assign(countryClimateDetail, {
+      RUS: [
+        "極端緯度與廣大內陸：國土橫跨歐亞大陸北部，冬季太陽高度角極低，西伯利亞深居內陸缺乏海洋調節，形成全球年溫差最大的冷溫帶大陸性氣候。",
+        "北冰洋冷空氣直驅：北部缺乏東西向山脈阻擋，極地冷氣團能毫無阻礙地南下，造成冬季漫長酷寒。",
+        "西部與東部差異：歐俄平原受大西洋西風微弱調節較為溫和；遠東沿海則受太平洋季風與親潮涼流影響，夏季涼濕。"
+      ],
+      PRK: [
+        "大陸性強化的季風氣候：緊鄰中國東北，冬季受西伯利亞冷高壓直接控制，氣溫遠低於同緯度沿海地區。",
+        "半島地形抬升：北部蓋馬高原海拔高，冬季極度嚴寒；夏季東南季風帶來集中降雨。"
+      ],
+      VNM: [
+        "南北狹長與雙重季風：北部（河內）屬熱帶季風偏副熱帶，冬季受東北季風影響較涼；南部（胡志明市）接近赤道，終年高溫且乾濕季分明。",
+        "長山山脈阻擋：中部受山脈地形影響，秋冬東北季風帶來強降雨，與南部雨季時間錯開。"
+      ],
+      LAO: [
+        "內陸熱帶季風：境內多山地且不臨海，西南季風帶來夏季豐沛雨量，冬季受大陸高壓影響乾爽少雨。",
+        "海拔調節：北部高原與山區氣溫較平原涼爽，日夜溫差較明顯。"
+      ],
+      KHM: [
+        "低緯度與盆地地形：位於中南半島南部平原，全年受熱帶季風控制，5～10 月西南季風帶來豪雨，洞里薩湖水域廣大助長濕熱。",
+        "冬季乾季明顯：11 月至隔年 4 月吹東北季風，晴朗乾燥且高溫。"
+      ],
+      THA: [
+        "三季分明的熱帶季風：受西南與東北季風交替影響，分為涼季、熱季與雨季。",
+        "半島與內陸差異：泰北與中部平原受山脈阻擋，冬季較涼爽；南部馬來半島兩側臨海，全年皆受季風帶來豐沛水氣。"
+      ],
+      MMR: [
+        "西南季風迎風與雨影：西部若開山脈與南部三角洲直面印度洋西南季風，雨量極端豐沛；中部平原位於背風側，形成明顯的乾燥帶。",
+        "北部高山障壁：北接喜馬拉雅山脈，阻擋冬季北方冷空氣，也造成高山垂直氣候帶。"
+      ],
+      MYS: [
+        "赤道無風帶與雙季風：緊鄰赤道，全年太陽輻射強烈且濕度極高，呈現熱帶雨林氣候。",
+        "海陸調節與季風交替：西馬與東馬皆受南海與麻六甲海峽水氣供應，東北季風（11～3 月）與西南季風（5～9 月）輪流帶來對流雨。"
+      ],
+      SGP: [
+        "赤道海洋性雨林：位於北緯 1 度左右，四周環海，幾乎沒有四季之分，全年高溫多濕、日夜溫差小。",
+        "午後對流旺盛：受赤道低壓帶與東北、西南季風影響，全年降雨平均且常見短時強陣雨。"
+      ],
+      BRN: [
+        "赤道海岸位置：位於婆羅洲西北岸，終年受赤道低壓與南海潮濕氣流影響，屬典型熱帶雨林氣候。",
+        "季風增雨：11 月至隔年 2 月東北季風期間，迎風面降雨尤為集中。"
+      ],
+      IDN: [
+        "群島與赤道橫貫：橫跨赤道兩側，廣大海域提供充沛水氣，終年高溫多雨。",
+        "季風與火山地形：東南部島嶼（如爪哇、峇里島）受澳洲大陸氣團影響而有較明顯的乾季；眾多高山則帶來豐沛地形雨。"
+      ],
+      PHL: [
+        "海洋性熱帶季風：四周環海，氣溫全年高且變化小，受西南與東北季風交替影響。",
+        "西北太平洋颱風通道：夏秋季颱風頻繁登陸，加上中央山脈地形抬升，東西兩岸雨季與乾季分布顯著不同。"
+      ],
+      TLS: [
+        "澳洲大陸季風影響：位於赤道以南，受西北季風（雨季）與東南乾燥季風（乾季，來自澳洲內陸）交替控制。",
+        "山脊分隔：中央山脈使北海岸相對乾燥，南海岸則有兩個較明顯的降雨高峰。"
+      ],
+      IND: [
+        "喜馬拉雅山天然屏障：北部高山阻擋中亞與西伯利亞冷空氣，使印度冬季普遍溫暖。",
+        "印度洋西南季風：夏季陸地強烈增溫形成低壓，將印度洋飽含水氣的西南季風吸入，西高止山與東北丘陵降下全球罕見的豪雨。",
+        "西北部沙漠：拉賈斯坦邦因副熱帶高壓與季風水氣耗盡，形成塔爾沙漠。"
+      ],
+      PAK: [
+        "乾燥與副熱帶高壓：大片領土受副熱帶高壓控制，夏季極端酷熱乾燥。",
+        "季風尾端與高山融雪：夏季印度洋季風僅能抵達東部與北部邊緣，印度河平原主要依賴喜馬拉雅與喀喇崑崙山冰川融雪灌溉。"
+      ],
+      BGD: [
+        "三角洲漏斗地形：位於恆河與布拉馬普特拉河下游，南臨孟加拉灣，西南季風北吹受喜馬拉雅山阻擋抬升，雨量極端集中。",
+        "熱帶氣旋侵襲：漏斗狀海岸線使夏秋季氣旋易帶來強風與風暴潮。"
+      ],
+      LKA: [
+        "雙重季風與中央高地：位於赤道北方印度洋上，西南季風（5～9 月）與東北季風（12～2 月）輪流帶來降雨。",
+        "地形雨影顯著：島嶼中央高地攔截水氣，形成西南濕潤區與東北相對乾燥區。"
+      ],
+      NPL: [
+        "巨大海拔落差：從南部低於 100 公尺的平原一路攀升至超過 8,000 公尺的喜馬拉雅山，呈現從熱帶到極地寒帶的垂直氣候帶。",
+        "夏季季風阻擋：印度洋濕氣撞擊高山迎風坡，帶來夏季豐沛降雨與高海拔降雪。"
+      ],
+      BTN: [
+        "喜馬拉雅山東段地形：境內多高山深谷，氣溫隨海拔高度劇烈遞減，冬季北部高山酷寒。",
+        "季風濕氣深入：南部山麓直接迎接孟加拉灣西南季風，雨量豐沛；北方高山則相對乾燥。"
+      ],
+      MDV: [
+        "低緯度珊瑚環礁：橫跨赤道附近，四周為廣闊印度洋，海洋調節使全年氣溫極為穩定（約 26～31°C）。",
+        "季風主導乾濕：受印度洋東北季風（乾季）與西南季風（雨季）交替控制。"
+      ],
+      AFG: [
+        "內陸高原與山脈：深居亞洲內陸且平均海拔高，興都庫什山脈橫貫，屬乾燥大陸性與高原氣候。",
+        "西風帶冬季降雨：夏季副熱帶高壓控制晴朗酷熱；冬季地中海東移的微弱氣旋偶爾帶來降雪與降雨。"
+      ],
+      KAZ: [
+        "極端內陸性：全球最大內陸國，完全缺乏海洋水氣調節，年溫差與日溫差極大。",
+        "地形平坦無屏障：北部西伯利亞冷空氣可長驅直入，冬季嚴寒；南部則因副熱帶乾燥氣候形成廣大草原與沙漠。"
+      ],
+      UZB: [
+        "雙重內陸國乾燥：距離海洋極為遙遠，西南與北部水氣在抵達前已被消耗殆盡，年雨量稀少。",
+        "夏季酷熱、冬季寒冷：大陸性氣候典型，夏季沙漠高溫常逾 40°C，冬季則受北方冷氣團影響降至零下。"
+      ],
+      TKM: [
+        "卡拉庫姆沙漠核心：國土逾八成被沙漠覆蓋，受副熱帶高壓與深居內陸影響，極度乾燥少雨。",
+        "裡海微弱調節：西部裡海沿岸濕度略高，但對整體內陸高溫乾燥環境影響有限。"
+      ],
+      KGZ: [
+        "天山山脈主導：國土大半位於高海拔山區，呈現顯著的垂直氣候變化，冬季嚴寒且多雪。",
+        "西風水氣抬升：大西洋與裡海東移的微量濕氣撞擊高山，為內陸地區提供珍貴的冰川與融雪水源。"
+      ],
+      TJK: [
+        "帕米爾高原地形：平均海拔極高，高山寒冷、河谷夏季炎熱，氣候隨地形劇烈變化。",
+        "屏障阻隔：高聳山脈攔截西方微弱氣旋水氣，使高海拔地區積雪豐富，但盆地相對乾燥。"
+      ],
+      TUR: [
+        "三面環海與內陸高原：沿海（愛琴海、地中海）屬夏乾冬雨的地中海型氣候；黑海沿岸受西風與地形抬升影響全年多雨。",
+        "安納托利亞高原阻隔：中央高原四周被山脈圍繞，海洋水氣難以進入，轉為乾冷的大陸性氣候。"
+      ],
+      CYP: [
+        "東地中海島嶼位置：夏季受副熱帶高壓控制，漫長炎熱且幾乎無雨；冬季西風帶南移帶來溫和降雨。",
+        "特羅多斯山脈調節：中央山地冬季氣溫較低並有降雪，沿海平原與內陸盆地夏季酷熱。"
+      ],
+      SYR: [
+        "海岸山脈雨影：地中海沿岸濕潤，但海岸山脈阻擋了海洋水氣向東輸送。",
+        "副熱帶高壓與沙漠：東部內陸迅速過渡為極端乾燥酷熱的敘利亞沙漠，夏季受乾熱風影響。"
+      ],
+      LBN: [
+        "地中海東岸與黎巴嫩山：西坡面向地中海，冬季西風帶來豐沛降雨與高山降雪。",
+        "貝卡谷地雨影：翻過山脈後的東側谷地雨量驟減，乾燥程度明顯增加。"
+      ],
+      ISR: [
+        "南北氣候急劇轉變：北部與地中海沿岸屬夏乾冬雨的地中海型氣候；南部內蓋夫沙漠則受副熱帶高壓籠罩而極度乾旱。",
+        "約旦河谷低窪：地勢低於海平面，形成乾熱微氣候。"
+      ],
+      PSE: [
+        "地中海與內陸過渡：沿海加薩地區溫和濕潤，冬季降雨較多；約旦河西岸丘陵西側多雨、東側死海沿岸位於雨影區而乾熱。"
+      ],
+      JOR: [
+        "副熱帶高壓控制：大片國土屬沙漠氣候，夏季乾熱晴朗。",
+        "冬季地中海氣旋：西北部高原冬季偶有西風帶氣旋移入，帶來全年絕大部分的降雨與短暫降雪。"
+      ],
+      IRQ: [
+        "美索不達米亞低窪盆地：夏季副熱帶高壓控制加上內陸地形蓄熱，是全球夏季最酷熱的地區之一。",
+        "冬季微弱西風雨：波斯灣水氣有限，主要仰賴冬季西北方移入的氣旋帶來少量降雨。"
+      ],
+      IRN: [
+        "環山盆地地形：厄爾布爾士山脈與札格羅斯山脈包圍中央高原，攔截了裡海與波斯灣的水氣。",
+        "對比鮮明：裡海沿岸雨量豐沛、森林茂密；中央高原與東部則極度乾燥形成沙漠。"
+      ],
+      SAU: [
+        "副熱帶高壓核心：位於北回歸線兩側，下沉氣流全年強盛，雲量極少、日照強烈。",
+        "山脈阻隔水氣：西側紅海與東側波斯灣皆狹窄，加上西南部阿西爾山脈阻擋，難以形成大範圍降雨。"
+      ],
+      KWT: [
+        "沙漠與波斯灣邊緣：位於副熱帶高壓帶，夏季極端乾熱，沙塵暴頻繁；冬季受大陸冷空氣影響短暫涼爽並有極少降雨。"
+      ],
+      BHR: [
+        "淺海波斯灣島國：高溫乾燥的副熱帶沙漠氣候，但因四周被溫暖的波斯灣包圍，夏季體感濕度遠高於內陸沙漠。"
+      ],
+      QAT: [
+        "半島沙漠氣候：受副熱帶高壓與周圍海域影響，全年降雨極稀少，夏季兼具高溫與高濕。"
+      ],
+      ARE: [
+        "北回歸線乾燥帶：夏季受副熱帶高壓支配極端酷熱，臨波斯灣地區濕度高，阿曼灣東側與哈傑爾山區則有偶發地形雨。"
+      ],
+      OMN: [
+        "乾燥沙漠與季風特例：大半領土酷熱乾旱，但最南端的佐法爾省夏季受印度洋西南季風（Khareef）與沿岸冷水上湧影響，出現罕見的涼霧與細雨。"
+      ],
+      YEM: [
+        "高地與印度洋季風：沿海平原極度乾熱；但西南部山區因海拔高且攔截來自紅海與阿拉伯海的季風水氣，成為阿拉伯半島最濕潤的地區。"
+      ],
+      GEO: [
+        "大高加索山脈屏障：北方高山阻擋俄羅斯冷空氣南下，使黑海沿岸形成溫暖濕潤的副熱帶氣候。",
+        "東西差異：西部迎黑海西風多雨，東部內陸則轉為較乾燥的大陸性過渡氣候。"
+      ],
+      ARM: [
+        "內陸高原與山脈環繞：深居高加索山區內陸，缺乏海洋調節，呈現乾燥且四季溫差大的大陸性高原氣候。"
+      ],
+      AZE: [
+        "裡海與地形複雜：境內同時擁有低窪平原與高加索高山，東部裡海沿岸屬乾燥半沙漠，東南部蘭科蘭平原受山脈攔截水氣而異常濕潤。"
+      ],
+      SWE: [
+        "緯度跨度大與山脈背風：位於斯堪地那維亞山脈東側，阻擋了部分來自大西洋的濕氣，大陸性特徵比挪威更明顯。",
+        "波羅的海調節：南部受海洋與北大西洋暖流殘餘影響相對溫和；北部拉普蘭地區則冬季漫長酷寒。"
+      ],
+      FIN: [
+        "高緯度與大陸冷空氣：緊鄰俄羅斯與北極圈，冬季受歐亞大陸冷高壓影響氣溫極低。",
+        "波羅的海與千湖調節：大量湖泊與西部海域稍微緩和了夏秋氣溫變化。"
+      ],
+      DNK: [
+        "平坦半島與北大西洋暖流：地勢極為低平，盛行西風能毫無阻礙地吹過全境，加上暖流增溫，呈現典型冬暖夏涼、全年多雨的溫帶海洋性氣候。"
+      ],
+      EST: [
+        "波羅的海東岸過渡：西臨海洋、東接俄羅斯大陸，冬季常在溫和濕潤的海洋氣團與嚴寒的大陸冷氣團之間快速切換。"
+      ],
+      LVA: [
+        "海洋性與大陸性交會：西部沿海受波羅的海調節較為溫和濕潤，東部內陸冬季更冷且降雪持續時間較長。"
+      ],
+      LTU: [
+        "波羅的海東南緣：盛行西風帶來四季均勻的降雨，但因位置較偏東，冬季冷空氣影響比西歐明顯。"
+      ],
+      IRL: [
+        "北大西洋暖流第一線：直面來自大西洋的盛行西風與暖流，冬季幾乎不結冰、夏季涼爽，年溫差極小且終年雲量多、細雨頻繁（翡翠島）。"
+      ],
+      BEL: [
+        "低地與大西洋西風：境內多平原，海洋性氣流直驅而入，冬暖夏涼、全年降雨分布均勻。"
+      ],
+      NLD: [
+        "低平海岸與北海影響：國土平坦且臨北海，受北大西洋暖流與盛行西風主導，多風、多雲且氣溫變化平緩。"
+      ],
+      LUX: [
+        "內陸低丘與西風帶：距海不遠，仍受溫帶海洋性氣候主導，但北部阿登高地海拔較高，冬季比南部冷且多雪。"
+      ],
+      MCO: [
+        "地中海沿岸微氣候：背靠阿爾卑斯山脈阻擋北歐冷空氣，面向溫暖的地中海，全年日照充足、冬暖夏乾。"
+      ],
+      DEU: [
+        "海洋性轉大陸性過渡：西北部臨北海與波羅的海，受西風影響冬暖夏涼；越往東南與巴伐利亞高地，冬季越冷、年溫差越大。"
+      ],
+      POL: [
+        "歐洲大平原無屏障：位於西歐海洋氣團與東歐大陸氣團的交會地帶，天氣變化多端，冬季受冷高壓影響常低於冰點。"
+      ],
+      CZE: [
+        "四周環山盆地：波希米亞高原被山脈包圍，削弱了部分大西洋濕氣，呈現較明顯的大陸性溫帶氣候。"
+      ],
+      SVK: [
+        "喀爾巴阡山脈影響：南部多瑙河平原溫暖，北部高山地區冬季漫長寒冷且降雪豐沛。"
+      ],
+      HUN: [
+        "潘諾尼亞盆地效應：四周被阿爾卑斯與喀爾巴阡山脈環繞，阻擋海洋濕氣，夏季炎熱乾燥、冬季冷且霧多。"
+      ],
+      AUT: [
+        "阿爾卑斯山主導：西部與中部山區海拔高，冬季積雪豐富、垂直氣候明顯；東部維也納盆地則偏大陸性且較乾燥。"
+      ],
+      CHE: [
+        "阿爾卑斯山垂直分帶：山脈南北兩側氣流性質不同（北側受西風冷濕影響、南側偏地中海溫暖），加上「焚風」效應與高山海拔，氣候變化多樣。"
+      ],
+      LIE: [
+        "萊茵河谷與阿爾卑斯山：位於阿爾卑斯山內，雖緯度高，但常受溫暖乾燥的南向焚風調節，冬季不至於過分酷寒。"
+      ],
+      PRT: [
+        "大西洋西風與副熱帶高壓：北部沿海受大西洋與加那利涼流影響，涼爽濕潤；南部阿連特茹與阿爾加維則呈典型夏乾冬雨的地中海型氣候。"
+      ],
+      ESP: [
+        "地形高原與多海環繞：中央梅塞塔高原四周環山，阻擋海洋水氣而形成乾冷／酷熱的大陸性氣候；地中海沿岸夏乾冬雨，北部比斯開灣則多雨涼爽。"
+      ],
+      AND: [
+        "庇里牛斯山高海拔：全境位於高山谷地，冬季寒冷多雪，夏季涼爽短暫。"
+      ],
+      SMR: [
+        "亞平寧山脈山麓：受亞得里亞海微弱調節與地形影響，屬地中海向副熱帶濕潤過渡的氣候。"
+      ],
+      VAT: [
+        "羅馬台伯河畔微氣候：位於義大利半島中部低地，受副熱帶高壓與西風交替影響，夏季炎熱乾燥、冬季溫和有雨。"
+      ],
+      MLT: [
+        "地中海中央島國：受溫暖海域包圍，冬季極溫和（無霜），夏季晴朗炎熱乾燥，常受來自北非的撒哈拉熱風（Sirocco）影響。"
+      ],
+      GRC: [
+        "愛琴海與山地分割：典型地中海型氣候（夏乾冬雨），夏季受副熱帶高壓與北方乾燥的梅爾特米風（Meltemi）控制，晴朗酷熱。"
+      ],
+      SVN: [
+        "三種氣候交會：西北阿爾卑斯山區高寒、西南亞得里亞海沿岸偏地中海、東部內陸則為溫帶大陸性氣候。"
+      ],
+      HRV: [
+        "迪納拉阿爾卑斯山阻隔：沿海達爾馬提亞區屬溫暖的地中海氣候，翻過山脈後的內陸平原立即轉為冬冷夏熱的大陸性氣候。"
+      ],
+      BIH: [
+        "山脈分割海洋與內陸：國土多山，僅西南小段海岸偏地中海型，其餘地區屬冬季寒冷多雪的大陸性山地氣候。"
+      ],
+      SRB: [
+        "內陸盆地大陸性：不臨海，四周受山脈部分阻隔，冬季受冷空氣影響寒冷多雪，夏季炎熱。"
+      ],
+      MNE: [
+        "亞得里亞海沿岸山地：南部沿海冬季溫暖多雨，內陸喀斯特高山區則冬季嚴寒且雨雪極為豐沛。"
+      ],
+      ALB: [
+        "亞得里亞海迎風面：夏季受副熱帶高壓控制晴朗乾燥；冬季西風帶氣旋受東部山脈抬升，帶來極豐沛的降雨。"
+      ],
+      MKD: [
+        "內陸山間盆地：不臨海且四周環山，地中海暖濕氣流難以進入，形成夏熱乾、冬冷的大陸性過渡氣候。"
+      ],
+      XKX: [
+        "高山盆地地形：受周邊阿爾巴尼亞阿爾卑斯山等山脈包圍，呈現典型的溫帶大陸性氣候，冬季多雪。"
+      ],
+      UKR: [
+        "廣大平坦草原：位於東歐大平原，大西洋水氣至此已大幅減少，冬季受西伯利亞冷高壓影響嚴寒；克里米亞半島南岸則有微弱地中海氣候。"
+      ],
+      BLR: [
+        "內陸平原無屏障：距海較遠且地勢低平，海洋氣流微弱，冬季漫長寒冷且降雪穩定。"
+      ],
+      MDA: [
+        "黑海西北內陸：大陸性氣候明顯，冬季受冷空氣侵襲，夏季溫暖乾燥，偶有乾旱。"
+      ],
+      ROU: [
+        "喀爾巴阡山脈分割：山脈呈弧形環繞，阻擋部分西北濕氣，東部平原冬冷夏熱，黑海沿岸則稍微溫和。"
+      ],
+      BGR: [
+        "巴爾幹山脈分界：北部多瑙河平原偏冷的大陸性氣候，南部受愛琴海暖空氣影響較為溫和。"
+      ],
+      CAN: [
+        "高緯度與極地冷空氣：北部緊鄰北極圈，冬季日照極短且酷寒；中南部廣大內陸距海遠，屬年溫差極大的冷溫帶大陸性氣候。",
+        "東西兩岸差異：西岸卑詩省受阿拉斯加暖流與洛磯山脈迎風面影響，冬暖夏涼多雨；東岸受拉布拉多寒流影響冬季嚴寒。"
+      ],
+      USA: [
+        "南北無阻隔地形：洛磯山脈南北縱貫阻擋太平洋水氣；中央大平原南北敞開，使冬季北極冷空氣與夏季墨西哥灣暖濕氣團可直接交會，常引發暴風雪與龍捲風。",
+        "東西兩岸洋流：西岸受加利福尼亞涼流影響（地中海與沙漠）；東岸受墨西哥灣暖流增溫增濕，夏季多雨且有颶風。"
+      ],
+      MEX: [
+        "北回歸線與副熱帶高壓：北部乾旱多沙漠；南部低緯度則屬熱帶季風／雨林氣候。",
+        "墨西哥高原海拔調節：中部高原海拔超過 2,000 公尺，雖處熱帶緯度，但四季氣候涼爽如春。"
+      ],
+      GRL: [
+        "極地冰帽與反照率：八成以上被厚重冰層覆蓋，太陽終年斜射加上冰雪強烈反射熱能，形成嚴寒的冰原與苔原氣候。",
+        "東格陵蘭寒流：東岸受北極冷流影響終年海冰環繞；西南岸則稍微受到暖流支流調節。"
+      ],
+      GTM: [
+        "雙洋夾擊與高地垂直帶：位於低緯度熱帶，太平洋與加勒比海帶來豐沛水氣；中央高地海拔高，氣候涼爽宜人。"
+      ],
+      BLZ: [
+        "加勒比海信風迎風面：東北信風從溫暖的加勒比海吹來，帶來全年豐沛降雨與熱帶雨林景觀，夏秋季易受颶風影響。"
+      ],
+      HND: [
+        "東北信風與山脈雨影：加勒比海沿岸迎信風多雨濕熱，太平洋側與內陸谷地則有較明顯的乾季。"
+      ],
+      SLV: [
+        "太平洋熱帶氣候：僅臨太平洋，夏季受赤道低壓帶北移影響多雨，冬季受高壓與信風背風影響乾燥。"
+      ],
+      NIC: [
+        "地峽與大湖調節：東岸大西洋側受東北信風影響終年多雨；西岸受山脈阻隔形成乾濕季分明的熱帶莽原氣候。"
+      ],
+      CRI: [
+        "雙洋與中央山脈：東西兩側各臨大西洋與太平洋，山脈攔截信風水氣，造成全年多雨的雲霧林與熱帶生態。"
+      ],
+      PAN: [
+        "狹窄地峽與赤道低壓：全年受赤道低壓帶（ITCZ）與溫暖海洋氣流控制，高溫多濕，加勒比海側幾乎全年降雨。"
+      ],
+      CUB: [
+        "東北信風與暖流：位於墨西哥灣暖流周邊，全年溫暖，迎風的北部海岸與山地降雨較多，夏秋季易受颶風侵襲。"
+      ],
+      HTI: [
+        "多山地形與雨影：位於伊斯帕尼奧拉島西側，中央山脈攔截東北信風水氣，導致部分背風谷地乾燥。"
+      ],
+      DOM: [
+        "加勒比海迎風位置：東北信風率先登陸此處，帶來比海地更豐沛的雨量，熱帶氣候明顯。"
+      ],
+      JAM: [
+        "藍山山脈迎風面：東北側山坡攔截信風水氣形成豪雨，西南側首都金斯敦位於背風處，相對乾燥晴朗。"
+      ],
+      BHS: [
+        "墨西哥灣暖流與低平珊瑚島：地勢低平缺乏地形雨，但受溫暖洋流與副熱帶氣候影響，全年溫暖舒適，易受颶風威脅。"
+      ],
+      TTO: [
+        "緊鄰赤道與南美大陸：位於颶風帶南緣，較少受颶風直接侵襲，全年受赤道低壓與東北信風控制而濕熱。"
+      ],
+      PRI: [
+        "中央山脈與信風：東北側雲霧林降雨極豐，南岸位於背風側則屬半乾旱氣候，季節溫差極小。"
+      ],
+      BRB: [
+        "大西洋前緣低平島嶼：直接迎接穩定清爽的東北信風，全年氣候溫和宜人，乾濕季較分明。"
+      ],
+      LCA: [
+        "火山山地與信風：高聳的火山地形迫使信風水氣抬升，內陸熱帶雨林終年多雨。"
+      ],
+      GRD: [
+        "火山島與赤道邊緣：熱帶海洋性氣候，東北信風調節氣溫，6～11 月為明顯雨季。"
+      ],
+      VCT: [
+        "地形抬升效應：島上火山高聳，降雨集中於夏秋雨季與山區迎風坡。"
+      ],
+      ATG: [
+        "低平珊瑚島：缺乏高山攔截信風水氣，年降水量在加勒比海島國中相對偏少，偶有乾旱。"
+      ],
+      DMA: [
+        "陡峭高山與極豐雨量：地形崎嶇高聳，強力攔截大西洋濕潤信風，是加勒比海降雨量最高的島國之一。"
+      ],
+      KNA: [
+        "火山錐體調節：兩座島嶼中央皆有火山，海岸乾燥舒適，高地則濕潤多雲。"
+      ],
+      COL: [
+        "赤道位置與安地斯山三支分脈：低緯度終年高溫，但境內海拔差異大形成熱帶、溫帶與寒帶垂直氣候；太平洋沿岸受赤道逆流影響極為多雨。"
+      ],
+      VEN: [
+        "信風與奧里諾科平原：全年高溫，受赤道低壓帶季節性南北移動影響，乾濕季極度分明；安地斯山脈末端則涼爽多雨。"
+      ],
+      GUY: [
+        "赤道與東北信風：大西洋溫暖水氣直吹而入，終年高溫高濕，呈現熱帶雨林氣候。"
+      ],
+      SUR: [
+        "大西洋赤道沿岸：常年受赤道低壓與東北信風影響，降雨極豐沛，幾乎無明顯涼季。"
+      ],
+      ECU: [
+        "赤道橫貫與秘魯涼流：東部亞馬遜低地濕熱多雨；中部安地斯山高原涼爽；西部沿海受秘魯涼流影響降雨減少。"
+      ],
+      PER: [
+        "秘魯涼流與安地斯山雙重影響：沿海受強勁涼流降低底層空氣溫度，形成極度乾燥的沙漠；中部高山寒涼；東部亞馬遜盆地則終年濕熱。"
+      ],
+      BRA: [
+        "赤道雨林與副熱帶草原：北部亞馬遜盆地受赤道低壓與信風水氣匯聚，終年豪雨；巴西高原屬熱帶莽原（乾濕分明）；最南部則屬溫帶濕潤。"
+      ],
+      BOL: [
+        "內陸與阿爾蒂普拉諾高原：西部高海拔高原終年涼冷乾燥，日夜溫差極大；東部低地則屬濕熱的熱帶草原與雨林。"
+      ],
+      PRY: [
+        "內陸副熱帶：不臨海且地勢平坦，夏季受亞馬遜暖濕氣流影響炎熱多雨，冬季偶有南方極地冷空氣（Pampero）入侵降溫。"
+      ],
+      CHL: [
+        "極端緯度跨度與秘魯涼流：北部受副熱帶高壓與涼流形成全球最乾的阿塔卡馬沙漠；中部為地中海型氣候；南部受盛行西風與安地斯山迎風抬升而多雨濕冷。"
+      ],
+      ARG: [
+        "安地斯山雨影效應：中北部彭巴草原受大西洋水氣滋潤而肥沃；南部巴塔哥尼亞位於西風帶安地斯山背風側，形成乾燥冷涼的沙漠與草原。"
+      ],
+      URY: [
+        "平坦大西洋沿岸：無高山阻擋且臨近巴西暖流與大西洋，四季分明、氣候溫和濕潤，降雨全年均勻。"
+      ],
+      MAR: [
+        "加那利涼流與阿特拉斯山：沿海受涼流調節與地中海西風影響，冬季溫和多雨；翻過阿特拉斯山脈後立即進入酷熱乾燥的撒哈拉沙漠。"
+      ],
+      DZA: [
+        "撒哈拉副熱帶高壓：九成國土位於乾燥酷熱的沙漠帶；僅北部阿特拉斯山以北的地中海沿岸享有冬雨夏乾的氣候。"
+      ],
+      TUN: [
+        "地中海與撒哈拉過渡：北部海岸屬典型的地中海型氣候，往南迅速過渡為乾旱的半沙漠與撒哈拉沙漠。"
+      ],
+      LBY: [
+        "缺乏山脈阻擋：副熱帶高壓終年籠罩，撒哈拉乾熱氣團直逼地中海沿岸，夏季極度酷熱且常有乾燥熱風（Ghibli）。"
+      ],
+      EGY: [
+        "副熱帶高壓沙漠核心：全年幾乎無雲無雨，僅亞歷山大港一帶冬季有微弱地中海降雨，全境高度依賴尼羅河水源。"
+      ],
+      SDN: [
+        "撒哈拉與熱帶莽原交界：北部極度乾旱多沙暴；南部則在夏季受赤道低壓帶北移影響，迎來短暫而集中的雨季。"
+      ],
+      MRT: [
+        "副熱帶高壓與加那利涼流：內陸受撒哈拉高壓控制極度乾旱；沿海受涼流影響氣溫略低但水氣難以凝結降雨。"
+      ],
+      MLI: [
+        "內陸薩赫勒過渡：北部為撒哈拉沙漠，南部夏季受來自幾內亞灣的西南季風帶來短暫雨季，冬季受哈馬坦乾熱風影響。"
+      ],
+      NER: [
+        "深居內陸沙漠：國土大半位於副熱帶高壓控制的撒哈拉帶，全年高溫少雨，極易出現乾旱。"
+      ],
+      SEN: [
+        "加那利涼流與季風：沿海受涼流調節較內陸涼爽；乾濕季分明，夏季西南氣流帶來降雨，冬季乾燥。"
+      ],
+      GMB: [
+        "河谷熱帶莽原：受大西洋氣流影響，6～10 月為炎熱多雨的雨季，11～5 月受乾燥東北風控制。"
+      ],
+      GNB: [
+        "低地與大西洋濕氣：西南季風帶來充沛夏季豪雨，沿岸濕熱，冬季乾燥。"
+      ],
+      GIN: [
+        "富塔賈隆高地抬升：西南季風撞擊沿岸高原，為西非帶來極為豐沛的夏季降雨。"
+      ],
+      SLE: [
+        "幾內亞灣暖濕氣流：夏季赤道低壓與西南季風疊加，年降雨量極高，乾季短暫。"
+      ],
+      LBR: [
+        "大西洋迎風熱帶雨林：終年高溫高濕，受西南氣流帶來極豐沛的降雨，幾乎全年濕潤。"
+      ],
+      CIV: [
+        "赤道低壓南北移動：南部沿海受幾內亞灣水氣影響屬熱帶雨林（兩個雨季）；北部內陸則轉為乾濕分明的熱帶莽原。"
+      ],
+      BFA: [
+        "內陸薩赫勒氣候：距離海洋遠，僅夏季受短暫西南季風帶來降雨，其餘時間受撒哈拉乾熱東北風（哈馬坦風）吹拂。"
+      ],
+      GHA: [
+        "幾內亞灣海岸線走向：南部沿海因海岸線與盛行風平行，降雨量反常偏少；西南與中部內陸則雨量豐沛。"
+      ],
+      TGO: [
+        "達荷美缺口影響：沿海地區因洋流與風向角度，雨量明顯少於西非其他熱帶雨林沿岸，呈現較乾燥的莽原景觀。"
+      ],
+      BEN: [
+        "低地莽原與乾季：南部受海洋影響較濕潤，北部深居內陸乾濕季極度分明。"
+      ],
+      NGA: [
+        "西南季風與哈馬坦風拉鋸：南部尼日三角洲終年濕熱多雨；往北隨著距海變遠，漸變為草原與乾燥的薩赫勒帶。"
+      ],
+      CPV: [
+        "副熱帶高壓與加那利涼流：大西洋島嶼卻極度乾燥，缺乏高山攔截水氣，年降水量稀少。"
+      ],
+      TCD: [
+        "內陸三段過渡：北為撒哈拉沙漠、中為半乾旱薩赫勒、南為熱帶莽原，降雨完全取決於夏季赤道低壓北移的幅度。"
+      ],
+      CMR: [
+        "喀麥隆火山極端抬升：沿海西南坡直面幾內亞灣濕氣，是全球降雨量最高的地區之一；北部內陸則逐漸乾燥。"
+      ],
+      CAF: [
+        "赤道與內陸高地：位於熱帶內陸，夏季受剛果盆地濕氣滋潤降雨豐沛，冬季轉乾。"
+      ],
+      GNQ: [
+        "赤道海岸位置：受幾內亞灣暖流與赤道低壓終年控制，高溫多雨濕度極高。"
+      ],
+      GAB: [
+        "赤道橫貫雨林：幾乎全境被熱帶雨林覆蓋，終年高溫多濕，但因本格拉涼流北上，沿岸 6～8 月有短暫涼乾季。"
+      ],
+      COG: [
+        "剛果盆地西緣：受赤道低壓帶控制，全年降雨豐沛且氣溫穩定。"
+      ],
+      COD: [
+        "剛果盆地核心：赤道橫貫，蒸發與對流作用極強，全年高溫多雨，是世界第二大熱帶雨林區。"
+      ],
+      STP: [
+        "幾內亞灣火山島：赤道附近海洋性氣候，高溫高濕，地形雨顯著。"
+      ],
+      AGO: [
+        "本格拉涼流影響：西部狹長沿海受強大涼流抑制對流，形成乾燥沙漠；內陸高原海拔高，氣候涼爽且有明顯雨季。"
+      ],
+      SSD: [
+        "熱帶濕地與赤道低壓：夏季受赤道低壓帶北移影響降雨豐沛，形成廣大的蘇德沼澤，冬季乾熱。"
+      ],
+      ERI: [
+        "紅海低地與高原對比：紅海沿岸極度乾熱，內陸高原受海拔調節氣溫涼爽且有季節性降雨。"
+      ],
+      ETH: [
+        "東非高原垂直調節：雖位於低緯度熱帶，但平均海拔超過 2,000 公尺，終年涼爽如春；夏季西南氣流帶來主要雨季。"
+      ],
+      DJI: [
+        "紅海與亞丁灣低窪：受副熱帶高壓與大陸乾熱風影響，是全球最酷熱乾燥的國家之一。"
+      ],
+      SOM: [
+        "季風與海岸線平行：夏季西南季風與冬季東北季風大多平行於索馬利亞海岸吹拂，水氣難以深入內陸，形成罕見的赤道附近乾燥氣候。"
+      ],
+      KEN: [
+        "赤道高原奇觀：雖赤道橫貫，但中西部東非大裂谷高原海拔高、終年溫和；受赤道低壓南北移動影響，每年有兩次雨季。"
+      ],
+      UGA: [
+        "高原與維多利亞湖調節：高海拔緩和了赤道高溫，廣大的湖泊提供穩定水氣，使全年氣候溫潤且降雨均勻。"
+      ],
+      RWA: [
+        "千丘之國高海拔：平均海拔約 1,500 公尺以上，終年溫和涼爽，受赤道雨帶移動影響有兩個雨季。"
+      ],
+      BDI: [
+        "高原與坦干依喀湖：海拔高且鄰近大湖，水氣與氣溫皆十分穩定舒適。"
+      ],
+      TZA: [
+        "印度洋季風與高原地形：東部沿海受印度洋暖流影響濕熱多雨；內陸高原涼爽乾濕分明，吉利馬札羅山則有終年積雪。"
+      ],
+      MWI: [
+        "高原與馬拉威湖：湖泊調節周邊微氣候，夏季受熱帶輻合帶南移影響迎來雨季，冬季乾涼。"
+      ],
+      ZMB: [
+        "內陸高原莽原：海拔約 1,000～1,500 公尺，屬溫暖但乾濕季極為分明的熱帶高地氣候。"
+      ],
+      ZWE: [
+        "高海拔緩和副熱帶高溫：冬季（5～8 月）乾燥涼爽，夜間偶有霜凍；夏季受印度洋水氣影響形成雨季。"
+      ],
+      MOZ: [
+        "莫三比克暖流影響：東臨溫暖印度洋，沿海濕熱多雨，夏秋季易受來自印度洋的熱帶氣旋侵襲。"
+      ],
+      MDG: [
+        "東南信風與中央高原：東坡迎印度洋東南信風，降下極豐沛的地形雨（熱帶雨林）；西側背風面則乾燥許多，呈現明顯雨影效應。"
+      ],
+      COM: [
+        "莫三比克海峽火山島：終年受暖流與赤道氣團影響，高溫高濕且夏秋多雨。"
+      ],
+      SYC: [
+        "赤道以南珊瑚群島：遠離氣旋帶，四周印度洋調節使全年氣溫穩定在 24～30°C，季風決定乾濕。"
+      ],
+      MUS: [
+        "東南信風迎風面：火山地形使島嶼東部與中央高地常年多雨，西岸位於背風側晴朗乾燥。"
+      ],
+      NAM: [
+        "本格拉涼流與副熱帶高壓：西岸受強勁涼流抑制水氣上升，形成沿海納米比沙漠；內陸則受高壓控制乾燥。"
+      ],
+      BWA: [
+        "喀拉哈里沙漠內陸：位於副熱帶高壓帶且遠離海洋水氣，氣候乾旱，僅夏季有短暫陣雨。"
+      ],
+      ZAF: [
+        "雙洋流與副熱帶位置：西岸受本格拉涼流影響乾燥；東岸受莫三比克暖流增溫增濕；最南端開普敦受西風帶交替影響，屬罕見的南半球地中海型氣候。"
+      ],
+      LSO: [
+        "高山王國：全境海拔皆在 1,400 公尺以上，是全球地勢最低點最高的國家，冬季寒冷並有明顯降雪。"
+      ],
+      SWZ: [
+        "海拔由西向東遞減：西部高地涼爽多雨，東部低地靠近印度洋暖濕氣流影響較弱處則溫暖乾燥。"
+      ],
+      AUS: [
+        "副熱帶高壓主導內陸：南回歸線橫貫，廣大中西部受高壓下沉氣流控制形成沙漠；大分水嶺緊貼東岸，攔截太平洋水氣。",
+        "邊緣多樣帶：北部熱帶季風、東部受東澳暖流影響濕潤、西南角與南部海岸則呈冬雨夏乾的地中海型氣候。"
+      ],
+      NZL: [
+        "南半球盛行西風帶：四面環海，海洋性氣候典型，冬暖夏涼。",
+        "南阿爾卑斯山雨影：南島西坡迎西風降下豪雨與冰川，東側坎特伯里平原則乾爽晴朗。"
+      ],
+      PNG: [
+        "赤道位置與中央高山：終年高溫高濕，受西南與西北季風影響，高山地區氣候垂直變化明顯且降雨極豐。"
+      ],
+      FJI: [
+        "東南信風與火山島：大島嶼（如維提島）東南部迎信風終年多雨，西北部背風處則相對乾燥晴朗。"
+      ],
+      SLB: [
+        "赤道海洋性雨林：終年受溫暖海域與低壓帶影響，高溫高濕、年溫差極小。"
+      ],
+      VUT: [
+        "信風與氣旋帶：東南側較濕潤，西北側較乾燥，夏秋季需防範南太平洋熱帶氣旋。"
+      ],
+      WSM: [
+        "赤道附近火山群島：東南信風全年吹拂，終年溫暖多雨，乾季不明顯。"
+      ],
+      TON: [
+        "副熱帶信風島國：氣候較赤道島國略涼爽舒適，東南信風帶來調節作用，11～4 月為濕季。"
+      ],
+      KIR: [
+        "橫跨赤道低平珊瑚礁：缺乏地形雨，降雨高度受聖嬰／反聖嬰現象（ENSO）影響，有時出現嚴重乾旱。"
+      ],
+      FSM: [
+        "北太平洋信風與颱風源地：終年高溫高濕，山地島嶼（如波納佩）因地形抬升成為地球上最多雨的地區之一。"
+      ],
+      MHL: [
+        "低平珊瑚環礁：海洋調節使氣溫常年穩定，南部環礁受赤道輻合帶影響比北部更濕潤。"
+      ],
+      PLW: [
+        "西太平洋暖池邊緣：海水極暖提供豐沛水氣，終年高溫多雨，全年無明顯乾季。"
+      ],
+      NRU: [
+        "赤道單一珊瑚島：緊鄰赤道，終年炎熱，年雨量因聖嬰現象擺盪而極不穩定。"
+      ],
+      TUV: [
+        "低平環礁與海洋性熱帶：幾乎無四季變化，終年受赤道低壓帶與暖濕信風控制，降雨充沛。"
+      ]
+    });
+
+    const infoCardEl = document.getElementById('info-card');
+    const causeBox = document.createElement('div');
+    causeBox.id = 'climate-cause-box';
+    causeBox.style.cssText = 'display:none; margin-top:14px; padding:12px 14px; border-radius:8px; background:#f8fafc; border:1px solid #e2e8f0; border-left:4px solid #cbd5e1;';
+    causeBox.innerHTML = `
+      <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:8px;">
+        <span style="font-size:0.82rem; font-weight:700; color:#334155;">專屬氣候成因</span>
+        <span id="cause-badge" style="font-size:0.75rem; font-weight:600; color:#fff; padding:2px 8px; border-radius:999px;"></span>
+      </div>
+      <ul id="cause-list" style="margin-left:16px; font-size:0.84rem; line-height:1.55; color:#475569; display:flex; flex-direction:column; gap:6px;"></ul>
+    `;
+    infoCardEl.appendChild(causeBox);
+
+    const originalUpdateSidebar = updateSidebar;
+    updateSidebar = function(id, fallbackName) {
+      originalUpdateSidebar(id, fallbackName);
+
+      const cKey = countryClimate[id];
+      const box = document.getElementById('climate-cause-box');
+      const badge = document.getElementById('cause-badge');
+      const list = document.getElementById('cause-list');
+
+      if (cKey && climateConfig[cKey]) {
+        const cfg = climateConfig[cKey];
+        box.style.display = 'block';
+        box.style.borderLeftColor = cfg.color;
+        badge.textContent = cfg.label;
+        badge.style.backgroundColor = cfg.color;
+
+        const details = countryClimateDetail[id];
+        if (details) {
+          list.innerHTML = details.map(item => {
+            const [title, desc] = item.split('：');
+            return `<li><strong style="color:#1e293b;">${title}：</strong>${desc}</li>`;
+          }).join('');
+        } else {
+          list.innerHTML = `<li style="color:#64748b; list-style:none; margin-left:-16px;">此國家（${id}）的專屬氣候成因尚未建檔。</li>`;
+        }
+      } else {
+        box.style.display = 'none';
+      }
+    };
+
+    // =========================================================
+    // 功能 3：全球洋流走向圖層（暖流=橘色、涼流=湛藍、寒流=水藍，含常駐標籤）
+    // =========================================================
+    const currentStyles = {
+      warm: { label: "暖流", color: "#f97316" },
+      cool: { label: "涼流", color: "#1d4ed8" },
+      cold: { label: "寒流", color: "#38bdf8" }
+    };
+
+    const oceanCurrents = [
+      { name: "黑潮暖流 (Kuroshio)", type: "warm", coords: [[15, 126], [22, 123], [28, 127], [34, 138], [37, 148]] },
+      { name: "親潮寒流 (Oyashio)", type: "cold", coords: [[56, 165], [50, 158], [44, 150], [39, 144]] },
+      { name: "北太平洋暖流 (North Pacific)", type: "warm", coords: [[40, 150], [43, 175], [45, -155], [46, -135]] },
+      { name: "阿拉斯加暖流 (Alaska)", type: "warm", coords: [[48, -135], [55, -140], [58, -152]] },
+      { name: "加利福尼亞涼流 (California)", type: "cool", coords: [[45, -128], [38, -125], [30, -119], [20, -111]] },
+      { name: "東澳暖流 (East Australian)", type: "warm", coords: [[-15, 152], [-25, 155], [-34, 152], [-40, 150]] },
+      { name: "秘魯涼流 (Humboldt)", type: "cool", coords: [[-45, -78], [-32, -74], [-18, -73], [-5, -83]] },
+      { name: "墨西哥灣暖流 (Gulf Stream)", type: "warm", coords: [[25, -80], [32, -78], [37, -70], [41, -58]] },
+      { name: "北大西洋暖流 (North Atlantic)", type: "warm", coords: [[42, -55], [48, -32], [55, -14], [64, 4]] },
+      { name: "拉布拉多寒流 (Labrador)", type: "cold", coords: [[68, -60], [60, -56], [52, -52], [44, -56]] },
+      { name: "東格陵蘭寒流 (East Greenland)", type: "cold", coords: [[78, -5], [70, -18], [62, -38]] },
+      { name: "加那利涼流 (Canary)", type: "cool", coords: [[42, -12], [32, -14], [22, -19], [14, -22]] },
+      { name: "巴西暖流 (Brazil)", type: "warm", coords: [[-10, -34], [-22, -40], [-34, -50]] },
+      { name: "福克蘭寒流 (Falkland)", type: "cold", coords: [[-54, -64], [-46, -62], [-38, -55]] },
+      { name: "本格拉涼流 (Benguela)", type: "cool", coords: [[-35, 15], [-24, 12], [-14, 10], [-6, 8]] },
+      { name: "莫三比克暖流 (Mozambique)", type: "warm", coords: [[-12, 43], [-22, 39], [-32, 32], [-37, 25]] },
+      { name: "西澳涼流 (West Australian)", type: "cool", coords: [[-35, 112], [-26, 110], [-18, 114]] },
+      { name: "南極環流 (Antarctic Circumpolar)", type: "cold", coords: [[-56, -70], [-56, -20], [-56, 30], [-56, 90], [-56, 150]] }
+    ];
+
+    const currentsLayer = L.layerGroup().addTo(map);
+
+    function calcAngle(p1, p2) {
+      const dx = p2[1] - p1[1];
+      const dy = p2[0] - p1[0];
+      return Math.atan2(dx, dy) * 180 / Math.PI;
+    }
+
+    oceanCurrents.forEach(c => {
+      const style = currentStyles[c.type];
+      L.polyline(c.coords, {
+        color: style.color,
+        weight: 3.5,
+        opacity: 0.9,
+        lineCap: 'round',
+        lineJoin: 'round',
+        dashArray: c.type === 'cold' ? '6, 6' : null
+      }).addTo(currentsLayer);
+
+      // 常駐標籤（免滑鼠懸停）
+      const midIdx = Math.floor(c.coords.length / 2);
+      const midPoint = c.coords[midIdx];
+      L.marker(midPoint, {
+        icon: L.divIcon({
+          className: 'current-label-icon',
+          html: `<div style="
+            background: rgba(255,255,255,0.88);
+            color: ${style.color};
+            border: 1px solid ${style.color};
+            padding: 1px 6px;
+            border-radius: 4px;
+            font-size: 11px;
+            font-weight: 700;
+            white-space: nowrap;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.12);
+          ">${c.name.split(' (')[0]}</div>`,
+          iconSize: [0, 0],
+          iconAnchor: [0, 0]
+        }),
+        interactive: false
+      }).addTo(currentsLayer);
+
+      // 終點方向箭頭
+      const len = c.coords.length;
+      if (len >= 2) {
+        const pPrev = c.coords[len - 2];
+        const pEnd = c.coords[len - 1];
+        const angle = calcAngle(pPrev, pEnd);
+        const arrowIcon = L.divIcon({
+          className: 'current-arrow-icon',
+          html: `<div style="transform: rotate(${angle}deg); color:${style.color}; font-size:15px; line-height:1; font-weight:bold; text-shadow:0 0 2px #fff;">▲</div>`,
+          iconSize: [16, 16],
+          iconAnchor: [8, 8]
+        });
+        L.marker(pEnd, { icon: arrowIcon, interactive: false }).addTo(currentsLayer);
+      }
+    });
+
+    const currentPanel = document.createElement('div');
+    currentPanel.style.cssText = 'margin-top: 12px; padding-top: 12px; border-top: 1px solid #edf2f7;';
+    currentPanel.innerHTML = `
+      <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:8px;">
+        <span style="font-size:0.8rem; color:#64748b; font-weight:600;">洋流圖層：</span>
+        <button id="btn-toggle-currents" class="nav-btn" style="padding:3px 10px; background:#0f172a; color:#fff; border-color:#0f172a;">顯示中</button>
+      </div>
+      <div style="display:flex; gap:10px; font-size:0.78rem; color:#475569; flex-wrap:wrap;">
+        <div style="display:flex; align-items:center; gap:5px;">
+          <span style="width:14px; height:4px; background:${currentStyles.warm.color}; display:inline-block; border-radius:2px;"></span>暖流（橘色）
+        </div>
+        <div style="display:flex; align-items:center; gap:5px;">
+          <span style="width:14px; height:4px; background:${currentStyles.cool.color}; display:inline-block; border-radius:2px;"></span>涼流（湛藍）
+        </div>
+        <div style="display:flex; align-items:center; gap:5px;">
+          <span style="width:14px; height:4px; background:${currentStyles.cold.color}; display:inline-block; border-radius:2px;"></span>寒流（水藍）
+        </div>
+      </div>
+    `;
+    sidebarEl.insertBefore(currentPanel, sidebarEl.querySelector('.quick-nav'));
+
+    let currentsVisible = true;
+    document.getElementById('btn-toggle-currents').onclick = function() {
+      currentsVisible = !currentsVisible;
+      if (currentsVisible) {
+        currentsLayer.addTo(map);
+        this.textContent = '顯示中';
+        this.style.background = '#0f172a';
+        this.style.color = '#fff';
+        this.style.borderColor = '#0f172a';
+      } else {
+        map.removeLayer(currentsLayer);
+        this.textContent = '已隱藏';
+        this.style.background = '#fff';
+        this.style.color = '#334155';
+        this.style.borderColor = '#cbd5e1';
+      }
+    };
+
+    // =========================================================
+    // 功能 4：區域糧食作物分布（水稻、小麥、棉花、玉米、甘蔗）
+    // =========================================================
+    const cropConfig = {
+      rice: {
+        name: "水稻",
+        emoji: "🍚",
+        color: "#0284c7",
+        locations: [
+          { name: "台灣（嘉南平原）", coords: [23.3, 120.3] },
+          { name: "中國長江與珠江流域", coords: [28.5, 113.5] },
+          { name: "日本（本州／九州）", coords: [36.2, 138.8] },
+          { name: "韓國（西部平原）", coords: [36.5, 127.2] },
+          { name: "越南（湄公河三角洲）", coords: [10.0, 105.8] },
+          { name: "泰國（昭披耶河平原）", coords: [15.2, 100.2] },
+          { name: "印尼（爪哇島）", coords: [-7.2, 110.2] },
+          { name: "印度（恆河下游與沿岸）", coords: [22.8, 86.5] },
+          { name: "孟加拉三角洲", coords: [23.7, 90.3] },
+          { name: "緬甸（伊洛瓦底江）", coords: [17.2, 95.8] },
+          { name: "菲律賓（呂宋島）", coords: [15.8, 120.8] },
+          { name: "埃及（尼羅河三角洲）", coords: [30.8, 31.2] },
+          { name: "巴西（南部產區）", coords: [-29.8, -51.8] },
+          { name: "美國（密西西比河下游）", coords: [34.5, -91.2] }
+        ]
+      },
+      wheat: {
+        name: "小麥",
+        emoji: "🌾",
+        color: "#d97706",
+        locations: [
+          { name: "美國（中央大平原）", coords: [38.5, -98.5] },
+          { name: "加拿大（草原三省）", coords: [51.5, -106.5] },
+          { name: "中國（華北與黃土高原）", coords: [35.8, 115.2] },
+          { name: "印度（旁遮普邦／北方邦）", coords: [29.8, 76.5] },
+          { name: "俄羅斯（黑土帶）", coords: [50.5, 42.0] },
+          { name: "烏克蘭（大平原黑土區）", coords: [48.5, 31.5] },
+          { name: "法國（巴黎盆地）", coords: [48.4, 2.2] },
+          { name: "德國（北部平原）", coords: [52.2, 10.5] },
+          { name: "土耳其（安納托利亞高原）", coords: [39.2, 32.8] },
+          { name: "澳洲（西南與東南麥帶）", coords: [-33.5, 146.5] },
+          { name: "阿根廷（彭巴草原）", coords: [-34.8, -60.5] }
+        ]
+      },
+      cotton: {
+        name: "棉花",
+        emoji: "☁️",
+        color: "#64748b",
+        locations: [
+          { name: "中國（新疆／華北）", coords: [41.2, 83.5] },
+          { name: "印度（德干高原黑土區）", coords: [20.5, 76.0] },
+          { name: "美國（南部棉帶）", coords: [32.8, -96.5] },
+          { name: "巴基斯坦（印度河平原）", coords: [29.5, 70.8] },
+          { name: "烏茲別克（阿姆河流域）", coords: [40.8, 64.5] },
+          { name: "巴西（中西部高原）", coords: [-13.5, -55.8] },
+          { name: "澳洲（新南威爾斯／昆士蘭）", coords: [-29.5, 149.2] },
+          { name: "土耳其（南部平原）", coords: [37.0, 35.5] },
+          { name: "埃及（尼羅河沿岸）", coords: [29.2, 30.8] }
+        ]
+      },
+      corn: {
+        name: "玉米",
+        emoji: "🌽",
+        color: "#eab308",
+        locations: [
+          { name: "美國（中西部玉米帶）", coords: [41.5, -93.0] },
+          { name: "中國（東北平原）", coords: [44.2, 124.8] },
+          { name: "巴西（中南部產區）", coords: [-21.5, -49.5] },
+          { name: "阿根廷（彭巴草原）", coords: [-33.2, -62.0] },
+          { name: "墨西哥（中部高原）", coords: [20.5, -101.2] },
+          { name: "烏克蘭（中部產區）", coords: [49.5, 32.5] },
+          { name: "法國（阿基坦／北部）", coords: [44.5, 0.2] },
+          { name: "南非（內陸高原）", coords: [-26.8, 27.5] },
+          { name: "印度（中部與南部）", coords: [17.8, 78.5] }
+        ]
+      },
+      sugarcane: {
+        name: "甘蔗",
+        emoji: "🎋",
+        color: "#16a34a",
+        locations: [
+          { name: "巴西（聖保羅與東北部）", coords: [-21.2, -47.8] },
+          { name: "印度（北方邦／馬哈拉施特拉邦）", coords: [26.8, 80.5] },
+          { name: "中國（廣西／雲南）", coords: [23.2, 108.5] },
+          { name: "泰國（中部與東北部）", coords: [14.8, 101.5] },
+          { name: "澳洲（昆士蘭沿海）", coords: [-19.5, 147.2] },
+          { name: "墨西哥（韋拉克魯斯）", coords: [19.0, -96.5] },
+          { name: "巴基斯坦（信德省／旁遮普省）", coords: [26.2, 68.5] },
+          { name: "菲律賓（內格羅斯島）", coords: [10.4, 123.0] },
+          { name: "印尼（爪哇島）", coords: [-7.5, 112.5] },
+          { name: "古巴（中部平原）", coords: [21.8, -79.5] },
+          { name: "台灣（中南部平原）", coords: [23.0, 120.2] },
+          { name: "南非（夸祖魯-納塔爾）", coords: [-29.2, 31.2] }
+        ]
+      }
+    };
+
+    const cropLayers = {};
+    const cropActiveState = {};
+
+    Object.keys(cropConfig).forEach(key => {
+      cropLayers[key] = L.layerGroup();
+      cropActiveState[key] = false;
+
+      const cfg = cropConfig[key];
+      cfg.locations.forEach(loc => {
+        const marker = L.marker(loc.coords, {
+          icon: L.divIcon({
+            className: 'crop-emoji-icon',
+            html: `<div style="
+              font-size: 20px;
+              line-height: 1;
+              filter: drop-shadow(0 1px 2px rgba(0,0,0,0.35));
+              cursor: pointer;
+              transform: translate(-50%, -50%);
+            ">${cfg.emoji}</div>`,
+            iconSize: [24, 24],
+            iconAnchor: [0, 0]
+          })
+        });
+        marker.bindPopup(`<strong>${cfg.emoji} ${cfg.name}</strong><br/>主要產區：${loc.name}`);
+        marker.addTo(cropLayers[key]);
+      });
+    });
+
+    const cropPanel = document.createElement('div');
+    cropPanel.style.cssText = 'margin-top: 12px; padding-top: 12px; border-top: 1px solid #edf2f7;';
+    cropPanel.innerHTML = `
+      <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:8px;">
+        <span style="font-size:0.8rem; color:#64748b; font-weight:600;">糧食作物分布（可複選）：</span>
+        <button id="btn-clear-crops" class="nav-btn" style="padding:2px 8px; font-size:0.75rem;">全部清除</button>
+      </div>
+      <div id="crop-buttons" style="display:flex; gap:6px; flex-wrap:wrap;">
+        ${Object.keys(cropConfig).map(key => {
+          const c = cropConfig[key];
+          return `<button class="nav-btn crop-toggle-btn" data-crop="${key}" style="font-size:0.8rem; padding:4px 9px;">${c.emoji} ${c.name}</button>`;
+        }).join('')}
+      </div>
+    `;
+    sidebarEl.insertBefore(cropPanel, sidebarEl.querySelector('.quick-nav'));
+
+    document.querySelectorAll('.crop-toggle-btn').forEach(btn => {
+      btn.onclick = function() {
+        const key = this.dataset.crop;
+        const cfg = cropConfig[key];
+        cropActiveState[key] = !cropActiveState[key];
+
+        if (cropActiveState[key]) {
+          cropLayers[key].addTo(map);
+          this.style.background = cfg.color;
+          this.style.color = '#fff';
+          this.style.borderColor = cfg.color;
+        } else {
+          map.removeLayer(cropLayers[key]);
+          this.style.background = '#fff';
+          this.style.color = '#334155';
+          this.style.borderColor = '#cbd5e1';
+        }
+      };
+    });
+
+    document.getElementById('btn-clear-crops').onclick = function() {
+      Object.keys(cropConfig).forEach(key => {
+        cropActiveState[key] = false;
+        map.removeLayer(cropLayers[key]);
+      });
+      document.querySelectorAll('.crop-toggle-btn').forEach(btn => {
+        btn.style.background = '#fff';
+        btn.style.color = '#334155';
+        btn.style.borderColor = '#cbd5e1';
+      });
+    };
+
+    // =========================================================
+    // 功能 5：重要礦物與能源分布（石油、煤礦、鐵礦、金礦、鑽石）
+    // =========================================================
+    const mineralConfig = {
+      oil: {
+        name: "石油",
+        emoji: "🛢️",
+        color: "#334155",
+        locations: [
+          { name: "沙烏地阿拉伯（波斯灣）", coords: [25.3, 49.6], note: "沉積盆地與背斜構造，儲量居全球前列" },
+          { name: "俄羅斯（西西伯利亞）", coords: [61.2, 73.4], note: "高緯度陸相沉積盆地，為歐亞重要能源產區" },
+          { name: "美國（德州／二疊紀盆地）", coords: [31.9, -102.3], note: "結合傳統油田與頁岩油開採技術" },
+          { name: "委內瑞拉（奧里諾科河）", coords: [8.8, -63.5], note: "以重油與油砂儲量著稱" },
+          { name: "伊朗（波斯灣沿岸）", coords: [30.3, 49.2], note: "位於札格羅斯山脈西側沉積帶" },
+          { name: "挪威（北海油田）", coords: [59.5, 2.5], note: "大陸棚海底油氣開採代表" },
+          { name: "奈及利亞（尼日河三角洲）", coords: [5.0, 6.2], note: "西非最重要的沿海石油產區" }
+        ]
+      },
+      coal: {
+        name: "煤礦",
+        emoji: "🪨",
+        color: "#475569",
+        locations: [
+          { name: "中國（山西／內蒙古）", coords: [37.8, 112.5], note: "全球最大產煤區，支撐工業與發電" },
+          { name: "美國（阿帕拉契山區）", coords: [38.2, -81.5], note: "古老造山帶旁的優質煙煤產區" },
+          { name: "澳洲（昆士蘭／新南威爾斯）", coords: [-24.5, 148.5], note: "全球主要的煉焦煤與動力煤出口地" },
+          { name: "印度（賈坎德邦等東部地區）", coords: [23.6, 85.8], note: "為南亞主要的工業與電力來源" },
+          { name: "俄羅斯（庫茲巴斯盆地）", coords: [54.5, 87.2], note: "西伯利亞重要的重工業能源基地" },
+          { name: "德國（魯爾區）", coords: [51.5, 7.2], note: "歐洲工業革命發源地，歷史著名煤田" },
+          { name: "印尼（加里曼丹）", coords: [-0.8, 116.5], note: "東南亞重要的動力煤出口國" }
+        ]
+      },
+      iron: {
+        name: "鐵礦",
+        emoji: "⚙️",
+        color: "#b45309",
+        locations: [
+          { name: "澳洲（皮爾巴拉地區）", coords: [-22.5, 118.5], note: "古老地盾區高品位赤鐵礦，出口全球" },
+          { name: "巴西（卡拉加斯礦區）", coords: [-6.0, -50.2], note: "世界級露天高品位鐵礦床" },
+          { name: "中國（遼寧鞍山）", coords: [41.1, 123.0], note: "中國東北老牌鋼鐵工業原料基地" },
+          { name: "俄羅斯（庫爾斯克磁異常區）", coords: [51.5, 36.5], note: "古老結晶基底中的巨型鐵礦區" },
+          { name: "印度（奧里薩邦／東部）", coords: [21.8, 85.2], note: "德干高原東緣的重要鐵礦產地" },
+          { name: "瑞典（基律納）", coords: [67.8, 20.2], note: "高緯度北極圈內的著名地下高品位鐵礦" }
+        ]
+      },
+      gold: {
+        name: "金礦",
+        emoji: "🪙",
+        color: "#ca8a04",
+        locations: [
+          { name: "中國（山東膠東半島）", coords: [37.3, 120.4], note: "中國最主要的岩金產區之一" },
+          { name: "澳洲（西澳卡爾古利）", coords: [-30.7, 121.5], note: "著名的古老變質岩超級金礦坑" },
+          { name: "俄羅斯（西伯利亞／馬加丹）", coords: [60.5, 148.5], note: "高緯度遠東地區的重要貴金屬產地" },
+          { name: "美國（內華達州）", coords: [40.8, -116.5], note: "北美產量最高的卡林型金礦帶" },
+          { name: "加拿大（安大略／魁北克）", coords: [48.2, -80.5], note: "加拿大地盾上的古老岩金礦脈" },
+          { name: "南非（威特沃特斯蘭德）", coords: [-26.2, 27.8], note: "歷史上產金量居冠的深層沉積礫岩金礦" },
+          { name: "迦納（阿散蒂地區）", coords: [6.2, -1.7], note: "西非昔日有「黃金海岸」之稱的核心產區" }
+        ]
+      },
+      diamond: {
+        name: "鑽石",
+        emoji: "💎",
+        color: "#0ea5e9",
+        locations: [
+          { name: "俄羅斯（雅庫特／米爾尼）", coords: [62.5, 114.0], note: "位於西伯利亞穩定克拉通上的金伯利岩管" },
+          { name: "波札那（奧拉帕／朱瓦能）", coords: [-21.3, 25.4], note: "全球鑽石產值最高的國家之一" },
+          { name: "剛果民主共和國（姆布吉馬伊）", coords: [-6.1, 23.6], note: "以大量工業用鑽石著稱" },
+          { name: "南非（金伯利）", coords: [-28.7, 24.8], note: "現代鑽石開採發源地，金伯利岩命名處" },
+          { name: "澳洲（阿蓋爾礦區）", coords: [-16.7, 128.4], note: "歷史上以稀有的粉紅鑽聞名" },
+          { name: "加拿大（西北地區）", coords: [64.7, -110.5], note: "冰原湖區下開採的高品質寶石級鑽石" },
+          { name: "納米比亞（沿岸礦區）", coords: [-26.6, 15.1], note: "河流沖積加上洋流搬運形成的海岸鑽石礦" }
+        ]
+      }
+    };
+
+    const mineralLayers = {};
+    const mineralActiveState = {};
+
+    Object.keys(mineralConfig).forEach(key => {
+      mineralLayers[key] = L.layerGroup();
+      mineralActiveState[key] = false;
+
+      const cfg = mineralConfig[key];
+      cfg.locations.forEach(loc => {
+        const marker = L.marker(loc.coords, {
+          icon: L.divIcon({
+            className: 'mineral-emoji-icon',
+            html: `<div style="
+              font-size: 20px;
+              line-height: 1;
+              filter: drop-shadow(0 1px 2px rgba(0,0,0,0.4));
+              cursor: pointer;
+              transform: translate(-50%, -50%);
+            ">${cfg.emoji}</div>`,
+            iconSize: [24, 24],
+            iconAnchor: [0, 0]
+          })
+        });
+        marker.bindPopup(`<strong>${cfg.emoji} ${cfg.name}</strong><br/>產區：${loc.name}<br/><span style="color:#475569; font-size:0.85em;">${loc.note}</span>`);
+        marker.addTo(mineralLayers[key]);
+      });
+    });
+
+    const mineralPanel = document.createElement('div');
+    mineralPanel.style.cssText = 'margin-top: 12px; padding-top: 12px; border-top: 1px solid #edf2f7;';
+    mineralPanel.innerHTML = `
+      <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:8px;">
+        <span style="font-size:0.8rem; color:#64748b; font-weight:600;">礦物與能源分布（可複選）：</span>
+        <button id="btn-clear-minerals" class="nav-btn" style="padding:2px 8px; font-size:0.75rem;">全部清除</button>
+      </div>
+      <div id="mineral-buttons" style="display:flex; gap:6px; flex-wrap:wrap;">
+        ${Object.keys(mineralConfig).map(key => {
+          const m = mineralConfig[key];
+          return `<button class="nav-btn mineral-toggle-btn" data-mineral="${key}" style="font-size:0.8rem; padding:4px 9px;">${m.emoji} ${m.name}</button>`;
+        }).join('')}
+      </div>
+    `;
+    sidebarEl.insertBefore(mineralPanel, sidebarEl.querySelector('.quick-nav'));
+
+    document.querySelectorAll('.mineral-toggle-btn').forEach(btn => {
+      btn.onclick = function() {
+        const key = this.dataset.mineral;
+        const cfg = mineralConfig[key];
+        mineralActiveState[key] = !mineralActiveState[key];
+
+        if (mineralActiveState[key]) {
+          mineralLayers[key].addTo(map);
+          this.style.background = cfg.color;
+          this.style.color = '#fff';
+          this.style.borderColor = cfg.color;
+        } else {
+          map.removeLayer(mineralLayers[key]);
+          this.style.background = '#fff';
+          this.style.color = '#334155';
+          this.style.borderColor = '#cbd5e1';
+        }
+      };
+    });
+
+    document.getElementById('btn-clear-minerals').onclick = function() {
+      Object.keys(mineralConfig).forEach(key => {
+        mineralActiveState[key] = false;
+        map.removeLayer(mineralLayers[key]);
+      });
+      document.querySelectorAll('.mineral-toggle-btn').forEach(btn => {
+        btn.style.background = '#fff';
+        btn.style.color = '#334155';
+        btn.style.borderColor = '#cbd5e1';
+      });
+    };
+
+    // =========================================================
+    // 功能 6：左側資訊欄可收合／展開
+    // =========================================================
+    (function() {
+      const sidebar = document.getElementById('sidebar');
+      const toggleBtn = document.getElementById('btn-toggle-sidebar');
+      let isCollapsed = false;
+
+      toggleBtn.onclick = function() {
+        isCollapsed = !isCollapsed;
+        if (isCollapsed) {
+          sidebar.classList.add('collapsed');
+          toggleBtn.classList.add('collapsed');
+          toggleBtn.textContent = '▶ 展開欄位';
+        } else {
+          sidebar.classList.remove('collapsed');
+          toggleBtn.classList.remove('collapsed');
+          toggleBtn.textContent = '◀ 收合欄位';
+        }
+        setTimeout(() => {
+          map.invalidateSize();
+        }, 300);
+      };
+    })();
+
+    // =========================================================
+    // 功能 7：資源來源統整（左側欄最底部互動按鍵＋彈出視窗）
+    // =========================================================
+    (function() {
+      const resourceCategories = [
+        {
+          title: "1. 地圖引擎與前端套件",
+          items: [
+            { name: "Leaflet.js（開源互動地圖引擎）", url: "https://leafletjs.com/", desc: "負責渲染地圖、縮放定位、圖層切換與事件互動" },
+            { name: "unpkg CDN（Leaflet CSS / JS 引入）", url: "https://unpkg.com/leaflet@1.9.4/", desc: "提供網頁直接載入 Leaflet 1.9.4 套件檔案" }
+          ]
+        },
+        {
+          title: "2. 世界國界與圖資來源",
+          items: [
+            { name: "johan/world.geo.json（GitHub 開源國界）", url: "https://github.com/johan/world.geo.json", desc: "實際用於 fetch() 載入全球各國多邊形邊界的資料集" },
+            { name: "countries.geo.json（原始資料網址）", url: "https://raw.githubusercontent.com/johan/world.geo.json/master/countries.geo.json", desc: "本網站程式碼直接讀取的 ISO-A3 國界座標檔" },
+            { name: "OpenStreetMap", url: "https://www.openstreetmap.org/", desc: "開源地理圖資標準與地理參考來源" }
+          ]
+        },
+        {
+          title: "3. 氣候分帶與全球洋流參考",
+          items: [
+            { name: "柯本氣候分類（Köppen Climate Classification）", url: "https://zh.wikipedia.org/zh-tw/%E6%9F%AF%E6%9C%AC%E6%B0%A3%E5%80%99%E5%88%86%E9%A1%9E%E6%B3%95", desc: "作為五大氣候分帶（熱帶、乾燥、溫帶、冷溫帶、寒帶）的劃分依據" },
+            { name: "NOAA Ocean Currents（美國國家海洋暨大氣總署）", url: "https://oceanservice.noaa.gov/education/tutorial_currents/", desc: "全球洋流成因、暖流／涼流／寒流走向參考" },
+            { name: "Wikipedia：洋流列表", url: "https://zh.wikipedia.org/zh-tw/%E6%B4%8B%E6%B5%81", desc: "黑潮、親潮、墨西哥灣暖流、秘魯涼流等名稱與路徑核對" }
+          ]
+        },
+        {
+          title: "4. 糧食作物與礦物能源參考",
+          items: [
+            { name: "FAOSTAT（聯合國糧農組織統計資料庫）", url: "https://www.fao.org/faostat/en/", desc: "全球水稻、小麥、玉米、棉花、甘蔗主要產區分布依據" },
+            { name: "USGS Mineral Commodity Summaries（美國地質調查局）", url: "https://www.usgs.gov/centers/national-minerals-information-center/mineral-commodity-summaries", desc: "全球石油、煤礦、鐵礦、金礦、鑽石重要礦區分布依據" },
+            { name: "ISO 3166-1 alpha-3 國家代碼表", url: "https://zh.wikipedia.org/zh-tw/ISO_3166-1%E4%BA%8C%E4%BD%8D%E5%AD%97%E6%AF%8D%E4%BB%A3%E7%A2%BC", desc: "用於對齊 GeoJSON 與各國中文名稱、首都、氣候的 3 碼標準" }
+          ]
+        }
+      ];
+
+      const resBtnWrap = document.createElement('div');
+      resBtnWrap.style.cssText = 'margin-top: 14px; padding-top: 12px; border-top: 1px solid #edf2f7;';
+      resBtnWrap.innerHTML = `
+        <button id="btn-open-resources" class="nav-btn" style="
+          width: 100%;
+          padding: 8px 12px;
+          background: #f8fafc;
+          color: #1e293b;
+          border: 1px solid #cbd5e1;
+          border-radius: 8px;
+          font-size: 0.84rem;
+          font-weight: 700;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          gap: 6px;
+        ">📚 資源來源與參考資料</button>
+      `;
+      sidebarEl.appendChild(resBtnWrap);
+
+      const modal = document.createElement('div');
+      modal.id = 'resource-modal';
+      modal.style.cssText = `
+        display: none;
+        position: fixed;
+        inset: 0;
+        background: rgba(15, 23, 42, 0.55);
+        z-index: 2000;
+        align-items: center;
+        justify-content: center;
+        padding: 16px;
+      `;
+
+      const categoriesHtml = resourceCategories.map(cat => `
+        <div style="margin-bottom: 16px;">
+          <div style="font-size: 0.9rem; font-weight: 700; color: #0f172a; margin-bottom: 8px; padding-bottom: 4px; border-bottom: 1px solid #e2e8f0;">
+            ${cat.title}
+          </div>
+          <ul style="list-style: none; display: flex; flex-direction: column; gap: 8px;">
+            ${cat.items.map(item => `
+              <li style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 8px 10px;">
+                <a href="${item.url}" target="_blank" rel="noopener noreferrer" style="color: #0284c7; font-size: 0.85rem; font-weight: 700; text-decoration: none;">
+                  ${item.name} ↗
+                </a>
+                <div style="font-size: 0.78rem; color: #475569; margin-top: 3px; line-height: 1.4;">
+                  ${item.desc}
+                </div>
+              </li>
+            `).join('')}
+          </ul>
+        </div>
+      `).join('');
+
+      modal.innerHTML = `
+        <div style="
+          background: #ffffff;
+          width: 100%;
+          max-width: 520px;
+          max-height: 82vh;
+          border-radius: 12px;
+          box-shadow: 0 20px 40px rgba(0,0,0,0.2);
+          display: flex;
+          flex-direction: column;
+          overflow: hidden;
+        ">
+          <div style="
+            padding: 14px 18px;
+            border-bottom: 1px solid #e2e8f0;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            background: #f8fafc;
+          ">
+            <span style="font-size: 1rem; font-weight: 700; color: #0f172a;">📚 網站資源與資料來源總覽</span>
+            <button id="btn-close-resources" style="
+              background: transparent;
+              border: none;
+              font-size: 1.2rem;
+              color: #64748b;
+              cursor: pointer;
+              padding: 2px 6px;
+            ">✕</button>
+          </div>
+          <div style="padding: 16px 18px; overflow-y: auto;">
+            ${categoriesHtml}
+          </div>
+        </div>
+      `;
+      document.body.appendChild(modal);
+
+      document.getElementById('btn-open-resources').onclick = () => {
+        modal.style.display = 'flex';
+      };
+      document.getElementById('btn-close-resources').onclick = () => {
+        modal.style.display = 'none';
+      };
+      modal.onclick = (e) => {
+        if (e.target === modal) modal.style.display = 'none';
+      };
+    })();
+  </script>
+</body>
+</html>
